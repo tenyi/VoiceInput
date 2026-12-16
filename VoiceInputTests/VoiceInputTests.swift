@@ -307,11 +307,7 @@ struct VoiceInputTests {
         #expect(mockAudio.isRecording == true)
 
         // C1.2:等待 300ms debounce 過期(recordingStartTime 使用真實 Date,無法用 TestClock 跳過)
-        // 改用 polling yield 精準等待,避免固定 Task.sleep 帶來的 flaky
-        let debounceDeadline = Date().addingTimeInterval(0.4)
-        while Date() < debounceDeadline {
-            await Task.yield()
-        }
+        try await Task.sleep(for: .milliseconds(400))
 
         // Act: Stop recording
         viewModel.toggleRecording()
@@ -406,10 +402,8 @@ struct VoiceInputTests {
         viewModel.transcriptionManager.serviceFactory = { _, _, _ in service }
 
         viewModel.toggleRecording()
-        let debounceDeadline = Date().addingTimeInterval(0.4)
-        while Date() < debounceDeadline {
-            await Task.yield()
-        }
+        // 等待 300ms debounce 過期(recordingStartTime 使用真實 Date,無法用 TestClock 跳過)
+        try await Task.sleep(for: .milliseconds(400))
         viewModel.toggleRecording()
         return viewModel
     }

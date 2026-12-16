@@ -38,6 +38,9 @@ struct WhisperModelIntegrationTests {
     private static func runTranscription(modelURL: URL, audioURL: URL) async throws -> String {
         let service = WhisperTranscriptionService(modelURL: modelURL)
         let state = ContinuationState()
+        // 轉錄完成後取消逾時 Task，避免殘留在背景睡滿 90 秒
+        var timeoutTask: Task<Void, Error>?
+        defer { timeoutTask?.cancel() }
 
         return try await withCheckedThrowingContinuation { continuation in
             service.onTranscriptionResult = { result in
@@ -66,7 +69,7 @@ struct WhisperModelIntegrationTests {
                 return
             }
 
-            _ = Task {
+            timeoutTask = Task {
                 try await Task.sleep(nanoseconds: 90_000_000_000)
                 state.resumeIfNeeded {
                     continuation.resume(throwing: TestError.timeout(model: modelURL.lastPathComponent))
