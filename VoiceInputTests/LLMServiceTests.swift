@@ -4,6 +4,7 @@ import XCTest
 
 /// 測試 LLMService:四個 provider、URL 正規化、錯誤處理、ThinkTag 過濾。
 /// 透過 MockNetworkProvider 注入可控的 HTTP 回應。
+@MainActor
 final class LLMServiceTests: XCTestCase {
 
     // MARK: - URL 正規化

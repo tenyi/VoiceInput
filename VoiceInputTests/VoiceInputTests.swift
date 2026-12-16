@@ -51,6 +51,7 @@ struct VoiceInputTests {
     }
 
     @Test
+    @MainActor
     func customLLMProvider_legacyDataDecodesAsOpenAICompatible() throws {
         let legacyJSON = """
         [{"id":"\(UUID().uuidString)","name":"Old","url":"https://a.example.com","model":"m","prompt":""}]
@@ -309,7 +310,7 @@ struct VoiceInputTests {
         // 改用 polling yield 精準等待,避免固定 Task.sleep 帶來的 flaky
         let debounceDeadline = Date().addingTimeInterval(0.4)
         while Date() < debounceDeadline {
-            try? await Task.yield()
+            await Task.yield()
         }
 
         // Act: Stop recording
@@ -407,7 +408,7 @@ struct VoiceInputTests {
         viewModel.toggleRecording()
         let debounceDeadline = Date().addingTimeInterval(0.4)
         while Date() < debounceDeadline {
-            try? await Task.yield()
+            await Task.yield()
         }
         viewModel.toggleRecording()
         return viewModel

@@ -66,7 +66,7 @@ struct WhisperModelIntegrationTests {
                 return
             }
 
-            Task {
+            _ = Task {
                 try await Task.sleep(nanoseconds: 90_000_000_000)
                 state.resumeIfNeeded {
                     continuation.resume(throwing: TestError.timeout(model: modelURL.lastPathComponent))

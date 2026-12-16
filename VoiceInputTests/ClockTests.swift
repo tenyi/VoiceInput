@@ -4,6 +4,7 @@ import Testing
 
 /// A1.1 + A1.9:Clock 協定與實作測試
 @Suite("Clock")
+@MainActor
 struct ClockTests {
 
     /// TestClock.sleep 不實際等待,立即返回
