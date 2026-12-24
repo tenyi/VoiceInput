@@ -30,6 +30,9 @@ class InputSimulator: InputSimulatorProtocol {
     /// A1.6:測試可注入 TestClock 跳過剪貼簿還原延遲;生產環境使用 SystemClock
     var clock: Clock = SystemClock()
 
+    /// 尚未還原的剪貼簿原始內容；連續貼上時沿用，避免把前一次的轉錄文字當成原始內容
+    private var pendingRestore: (changeCount: Int, snapshots: [[NSPasteboard.PasteboardType: Data]])?
+
     init() {}
 
     /// 檢查應用程式是否具有輔助功能 (Accessibility) 權限
@@ -69,14 +72,20 @@ class InputSimulator: InputSimulatorProtocol {
     func pasteText(_ text: String) {
         // 備份現有剪貼簿內容（保留所有型別，避免覆蓋圖片/檔案等資料）
         // 注意：NSPasteboardItem 不保證支援 copy()，改用型別+資料重建快照
-        let oldItemSnapshots: [[NSPasteboard.PasteboardType: Data]] = (pasteboard.pasteboardItems ?? []).map { item in
-            var snapshot: [NSPasteboard.PasteboardType: Data] = [:]
-            for type in item.types {
-                if let data = item.data(forType: type) {
-                    snapshot[type] = data
+        let oldItemSnapshots: [[NSPasteboard.PasteboardType: Data]]
+        if let pendingRestore, pendingRestore.changeCount == pasteboard.changeCount {
+            // 剪貼簿上仍是前一次的轉錄文字，沿用更早的原始內容
+            oldItemSnapshots = pendingRestore.snapshots
+        } else {
+            oldItemSnapshots = (pasteboard.pasteboardItems ?? []).map { item in
+                var snapshot: [NSPasteboard.PasteboardType: Data] = [:]
+                for type in item.types {
+                    if let data = item.data(forType: type) {
+                        snapshot[type] = data
+                    }
                 }
+                return snapshot
             }
-            return snapshot
         }
 
         pasteboard.clearContents()
@@ -84,6 +93,7 @@ class InputSimulator: InputSimulatorProtocol {
         pasteboard.setString("", forType: Self.transientPasteboardType)
 
         let initialChangeCount = pasteboard.changeCount
+        pendingRestore = (initialChangeCount, oldItemSnapshots)
 
         // 模擬 Cmd+V 組合鍵
         if let simulateKeyEvents = simulateKeyEventsOverride {
@@ -111,7 +121,12 @@ class InputSimulator: InputSimulatorProtocol {
         // A1.6:透過注入的 clock 取代 DispatchQueue.main.asyncAfter
         Task { @MainActor [weak self] in
             await self?.clock.sleep(for: .seconds(Self.clipboardRestoreDelay))
-            self?.restoreClipboardIfNeeded(initialChangeCount: initialChangeCount, snapshots: oldItemSnapshots)
+            guard let self else { return }
+            self.restoreClipboardIfNeeded(initialChangeCount: initialChangeCount, snapshots: oldItemSnapshots)
+            // 期間若又貼上一次，pendingRestore 屬於較新的那次，不可清除
+            if self.pendingRestore?.changeCount == initialChangeCount {
+                self.pendingRestore = nil
+            }
         }
     }
 

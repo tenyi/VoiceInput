@@ -60,6 +60,11 @@ class LLMService {
     /// Anthropic 回應 token 上限;需涵蓋 thinking 與長段口述的整理結果
     private static let anthropicMaxTokens = 16000
 
+    /// 雲端服務的逾時秒數；逾時後會改用原文，不讓使用者久等
+    private static let cloudTimeout: TimeInterval = 10
+    /// 本地模型的逾時秒數；第一次請求可能需先載入模型
+    private static let localTimeout: TimeInterval = 30
+
     private let networkProvider: NetworkProviderProtocol
 
     init(networkProvider: NetworkProviderProtocol = URLSession.shared) {
@@ -119,6 +124,10 @@ class LLMService {
         return false
     }
 
+    /// 依端點位置決定逾時秒數
+    private static func requestTimeout(for url: URL) -> TimeInterval {
+        isLocalOrPrivateHost(url.host ?? "") ? localTimeout : cloudTimeout
+    }
 
     /// 修正文字 (非同步版本)
     /// - Parameters:
@@ -333,7 +342,7 @@ class LLMService {
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = Self.requestTimeout(for: url)
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
@@ -368,7 +377,7 @@ class LLMService {
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = Self.requestTimeout(for: url)
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue(Self.anthropicAPIVersion, forHTTPHeaderField: "anthropic-version")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -416,7 +425,7 @@ class LLMService {
 
         var request = URLRequest(url: apiURL)
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = Self.localTimeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         // 原生 Ollama 與 OpenAI 相容層均支援 messages 陣列，加入 stream: false 關閉串流
@@ -456,7 +465,7 @@ class LLMService {
 
         var request = URLRequest(url: apiURL)
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = Self.requestTimeout(for: apiURL)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         if !apiKey.isEmpty {

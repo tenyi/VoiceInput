@@ -84,7 +84,10 @@ class TranscriptionManager: ObservableObject {
 
             let isTypeMismatch = serviceFactory != nil ? false : !(transcriptionService is WhisperTranscriptionService)
 
-            if currentConfig != targetConfig || isTypeMismatch {
+            // 語言只是推論參數，變更時沿用已載入的模型
+            let isModelChanged = currentConfig?.engine != engine || currentConfig?.modelPath != targetConfig.modelPath
+
+            if isModelChanged || isTypeMismatch {
                 logger.info("Whisper 配置變更或服務型別不符，重建服務，模型路徑: \(modelURL.path)")
                 if let factory = serviceFactory {
                     transcriptionService = factory(engine, modelURL, language)
@@ -98,7 +101,9 @@ class TranscriptionManager: ObservableObject {
                 currentConfig = targetConfig
                 logger.info("已切換到 Whisper 轉錄服務，模型: \(modelURL.lastPathComponent)")
             } else {
-                logger.info("Whisper 配置未變更，重用現有服務")
+                (transcriptionService as? WhisperTranscriptionService)?.selectedLanguage = language
+                currentConfig = targetConfig
+                logger.info("Whisper 模型未變更，重用現有服務")
             }
         }
     }
@@ -157,6 +162,13 @@ class TranscriptionManager: ObservableObject {
         // 重置轉錄狀態，確保下次錄音前狀態正確
         isTranscribing = false
         logger.info("停止轉錄")
+    }
+
+    /// 取消轉錄：丟棄音訊且不執行最終轉寫
+    func cancelTranscription() {
+        transcriptionService.cancel()
+        isTranscribing = false
+        logger.info("取消轉錄")
     }
 
     /// 處理音訊緩衝區

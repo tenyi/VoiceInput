@@ -45,6 +45,9 @@ class ModelManager: ObservableObject {
     /// 當前選擇的模型路徑
     @AppStorage("whisperModelPath") var whisperModelPath: String = ""
 
+    /// 選擇模型後發出，供 ViewModel 立即預載
+    let modelSelected = PassthroughSubject<Void, Never>()
+
     init(userDefaults: UserDefaults, fileSystem: FileSystemProtocol) {
         self.userDefaults = userDefaults
         self.fileSystem = fileSystem
@@ -220,6 +223,7 @@ class ModelManager: ObservableObject {
         let modelURL = modelsDirectory.appendingPathComponent(model.fileName)
         whisperModelPath = modelURL.path
         logger.info("已選擇模型: \(model.fileName)")
+        modelSelected.send()
     }
 
     /// 取得目前選擇模型的 URL

@@ -7,6 +7,27 @@ import XCTest
 @MainActor
 final class LLMServiceTests: XCTestCase {
 
+    // MARK: - 逾時
+
+    /// 雲端端點 10 秒;本地端點與 Ollama 可能需先載入模型,維持 30 秒
+    func test_requestTimeout_dependsOnEndpoint() async throws {
+        let cases: [(LLMProvider, String, TimeInterval)] = [
+            (.openAI, "", 10),
+            (.anthropic, "", 10),
+            (.custom, "https://api.example.com/v1/chat/completions", 10),
+            (.custom, "http://192.168.1.10:8080/v1/chat/completions", 30),
+            (.custom, "localhost:8080/v1/chat/completions", 30),
+            (.ollama, "https://ollama.example.com", 30)
+        ]
+        for (provider, url, expected) in cases {
+            let network = MockNetworkProvider()
+            // 只檢查送出的請求,空回應造成的解析錯誤可忽略
+            _ = try? await LLMService(networkProvider: network)
+                .correctText(text: "t", prompt: "p", provider: provider, apiKey: "k", url: url, model: "m")
+            XCTAssertEqual(network.requestsReceived.first?.timeoutInterval, expected, "\(provider) \(url)")
+        }
+    }
+
     // MARK: - URL 正規化
 
     /// 既有 https scheme 應原樣保留

@@ -369,6 +369,8 @@ struct VoiceInputTests {
         let mockHotkey = MockHotkeyManager()
         let mockAudio = MockAudioEngine()
         let viewModel = try makeHotkeyFlowViewModel(hotkey: mockHotkey, audio: mockAudio)
+        let service = MockTranscriptionService()
+        viewModel.transcriptionManager.serviceFactory = { _, _, _ in service }
 
         mockHotkey.simulatePress()
         await waitUntil { viewModel.appState == .recording }
@@ -378,13 +380,19 @@ struct VoiceInputTests {
         await waitUntil { viewModel.appState == .idle }
         #expect(viewModel.appState == .idle)
         #expect(mockAudio.isRecording == false)
+        // 應取消而非停止,否則 Whisper 會多跑一次最終轉寫
+        #expect(service.cancelCallCount == 1)
+        #expect(service.stopCallCount == 0)
     }
 
     /// 建立使用 mock 轉錄服務的 ViewModel,並完成一次「開始 → 停止」錄音
     @MainActor
     private func makeViewModelAndStopRecording(
         service: MockTranscriptionService,
-        clock: Clock
+        clock: Clock,
+        inputSimulator: MockInputSimulator? = nil,
+        hotkey: MockHotkeyManager? = nil,
+        llmNetwork: NetworkProviderProtocol? = nil
     ) async throws -> VoiceInputViewModel {
         let suiteName = "TestDefaults-\(UUID().uuidString)"
         guard let mockDefaults = UserDefaults(suiteName: suiteName) else {
@@ -392,13 +400,26 @@ struct VoiceInputTests {
         }
         mockDefaults.removePersistentDomain(forName: suiteName)
 
+        let llmSettings = LLMSettingsViewModel(keychain: MockKeychain(), userDefaults: mockDefaults)
+        if llmNetwork != nil {
+            llmSettings.llmProvider = LLMProvider.ollama.rawValue
+            llmSettings.llmEnabled = true
+        }
+
         let viewModel = VoiceInputViewModel(
-            hotkeyManager: MockHotkeyManager(),
+            hotkeyManager: hotkey ?? MockHotkeyManager(),
             audioEngine: MockAudioEngine(),
-            inputSimulator: MockInputSimulator(),
+            inputSimulator: inputSimulator ?? MockInputSimulator(),
+            // 隔離使用者真實的歷史紀錄與 LLM 設定,避免測試寫入檔案或呼叫真實 API
+            historyManager: HistoryManager(fileSystem: MockFileSystem()),
+            llmSettingsViewModel: llmSettings,
+            llmService: LLMService(networkProvider: llmNetwork ?? MockNetworkProvider()),
             userDefaults: mockDefaults,
             clock: clock
         )
+        let permissionManager = PermissionManager()
+        permissionManager.checkAccessibilityOverride = { true }
+        viewModel.permissionManager = permissionManager
         viewModel.transcriptionManager.serviceFactory = { _, _, _ in service }
 
         viewModel.toggleRecording()
@@ -442,6 +463,98 @@ struct VoiceInputTests {
 
         await waitUntil { viewModel.appState == .idle }
         #expect(viewModel.appState == .idle)
+    }
+
+    /// 插入後不必等視窗隱藏即可再次錄音,且新錄音不影響待插入文字與新視窗的內容
+    @Test
+    @MainActor
+    func viewModel_canRecordAgainImmediatelyAfterInsert() async throws {
+        let service = MockTranscriptionService()
+        service.completesStopImmediately = false
+        let clock = ManualClock()
+        let input = MockInputSimulator()
+        let viewModel = try await makeViewModelAndStopRecording(service: service, clock: clock, inputSimulator: input)
+
+        service.simulateResult(.success("第一句"))
+        service.completeStop()
+        // 插入(0.1 秒)與視窗隱藏(1 秒)的延遲都尚未結束
+        await waitUntil { viewModel.appState == .idle && clock.isWaiting(for: .seconds(TimeConstants.focusSwitchDelay)) }
+        #expect(viewModel.appState == .idle)
+        #expect(input.insertedText == nil)
+
+        viewModel.toggleRecording()
+        #expect(viewModel.appState == .recording)
+        service.simulateResult(.success("第二句"))
+        await waitUntil { viewModel.transcribedText == "第二句" }
+
+        clock.releaseAll()
+        await waitUntil { input.insertedText != nil }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(input.insertedText == "第一句")
+        #expect(viewModel.appState == .recording)
+        #expect(viewModel.transcribedText == "第二句")
+    }
+
+    /// LLM 修正中再按快捷鍵,應取消請求並插入原文,且不顯示錯誤
+    @Test
+    @MainActor
+    func viewModel_hotkeyDuringEnhancing_insertsOriginalText() async throws {
+        let service = MockTranscriptionService()
+        service.completesStopImmediately = false
+        let hotkey = MockHotkeyManager()
+        let input = MockInputSimulator()
+        let clock = ManualClock()
+        let viewModel = try await makeViewModelAndStopRecording(
+            service: service, clock: clock, inputSimulator: input,
+            hotkey: hotkey, llmNetwork: HangingNetworkProvider()
+        )
+
+        service.simulateResult(.success("原文"))
+        service.completeStop()
+        await waitUntil { viewModel.appState == .enhancing }
+        #expect(viewModel.appState == .enhancing)
+
+        hotkey.simulatePress()
+        await waitUntil { viewModel.appState == .idle && clock.isWaiting(for: .seconds(TimeConstants.focusSwitchDelay)) }
+        #expect(viewModel.appState == .idle)
+        #expect(viewModel.lastLLMError == nil)
+
+        clock.releaseAll()
+        await waitUntil { input.insertedText != nil }
+        #expect(input.insertedText == "原文")
+    }
+
+    /// 選擇模型後立即預載,但錄音中不可更換服務
+    @Test
+    @MainActor
+    func viewModel_selectModel_preloadsOnlyWhenIdle() throws {
+        let suiteName = "TestDefaults-\(UUID().uuidString)"
+        let mockDefaults = try #require(UserDefaults(suiteName: suiteName))
+        mockDefaults.set(SpeechRecognitionEngine.whisper.rawValue, forKey: "selectedSpeechEngine")
+        let modelManager = ModelManager(userDefaults: mockDefaults, fileSystem: MockFileSystem())
+        let viewModel = VoiceInputViewModel(
+            hotkeyManager: MockHotkeyManager(),
+            audioEngine: MockAudioEngine(),
+            inputSimulator: MockInputSimulator(),
+            historyManager: HistoryManager(fileSystem: MockFileSystem()),
+            llmSettingsViewModel: LLMSettingsViewModel(keychain: MockKeychain(), userDefaults: mockDefaults),
+            modelManager: modelManager,
+            userDefaults: mockDefaults,
+            clock: TestClock()
+        )
+        var createdModels: [String] = []
+        viewModel.transcriptionManager.serviceFactory = { _, url, _ in
+            createdModels.append(url?.lastPathComponent ?? "")
+            return MockTranscriptionService()
+        }
+
+        modelManager.selectModel(ImportedModel(name: "a", fileName: "a.bin"))
+        #expect(createdModels == ["a.bin"])
+
+        viewModel.toggleRecording()
+        #expect(viewModel.appState == .recording)
+        modelManager.selectModel(ImportedModel(name: "b", fileName: "b.bin"))
+        #expect(createdModels == ["a.bin"])
     }
 
     // MARK: - API Key 切換測試
@@ -501,5 +614,33 @@ private struct TimeoutHoldingClock: Clock {
     func sleep(for duration: Duration) async {
         guard duration >= .seconds(10) else { return }
         try? await Task.sleep(for: .seconds(3600))
+    }
+}
+
+/// 請求永不回應,直到 Task 被取消
+private struct HangingNetworkProvider: NetworkProviderProtocol {
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try await Task.sleep(for: .seconds(3600))
+        throw URLError(.timedOut)
+    }
+}
+
+/// sleep 會一直等待,直到測試呼叫 releaseAll()
+@MainActor
+private final class ManualClock: Clock {
+    private var waiters: [(duration: Duration, continuation: CheckedContinuation<Void, Never>)] = []
+
+    func sleep(for duration: Duration) async {
+        await withCheckedContinuation { waiters.append((duration, $0)) }
+    }
+
+    func isWaiting(for duration: Duration) -> Bool {
+        waiters.contains { $0.duration == duration }
+    }
+
+    func releaseAll() {
+        let released = waiters
+        waiters = []
+        released.forEach { $0.continuation.resume() }
     }
 }

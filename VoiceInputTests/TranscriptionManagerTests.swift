@@ -40,6 +40,22 @@ struct TranscriptionManagerTests {
         #expect(manager.transcriptionService as? MockTranscriptionService === appleMock)
     }
 
+    @Test("只變更語言時沿用 Whisper 服務，變更模型才重建")
+    @MainActor
+    func testLanguageChangeReusesWhisperService() throws {
+        let manager = TranscriptionManager()
+        let modelURL = URL(fileURLWithPath: "/nonexistent/a.bin")
+        manager.configure(engine: .whisper, modelURL: modelURL, language: "zh-TW")
+        let service = try #require(manager.transcriptionService as? WhisperTranscriptionService)
+
+        manager.configure(engine: .whisper, modelURL: modelURL, language: "en-US")
+        #expect(manager.transcriptionService as? WhisperTranscriptionService === service)
+        #expect(service.selectedLanguage == "en-US")
+
+        manager.configure(engine: .whisper, modelURL: URL(fileURLWithPath: "/nonexistent/b.bin"), language: "en-US")
+        #expect(manager.transcriptionService as? WhisperTranscriptionService !== service)
+    }
+
     /// B5.4: 測試開始與停止轉譯流程以及音訊傳遞
     @Test("測試開始、停止與音訊傳遞流程")
     @MainActor

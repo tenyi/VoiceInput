@@ -146,6 +146,8 @@ class HotkeyManager: HotkeyManagerProtocol {
     /// 處理事件
     private func handleEvent(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) {
         guard type == .flagsChanged else { return }
+        // 忽略本 App 模擬 Cmd+V 產生的修飾鍵事件，避免誤觸發或中斷錄音
+        guard event.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()) else { return }
         
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         let transition = processFlagsChangedEvent(keyCode: keyCode, flags: event.flags)

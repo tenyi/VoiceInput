@@ -232,6 +232,8 @@ class AudioEngine: NSObject, ObservableObject, AudioEngineProtocol, AVCaptureAud
             throw AudioEngineError.permissionNotGranted
         }
 
+        let startedAt = Date()
+
         // 先停止現有的引擎（如果有的話）
         if let session = captureSession, session.isRunning {
             session.stopRunning()
@@ -272,7 +274,12 @@ class AudioEngine: NSObject, ObservableObject, AudioEngineProtocol, AVCaptureAud
         // H-3 修復:所有可能 throw 的步驟都通過後才設定 callback
         self.bufferCallback = callback
 
+        let configuredAt = Date()
         session.startRunning()
+        // 使用 notice 等級讓紀錄保留在系統日誌，供評估是否需移出主執行緒
+        let configureMs = configuredAt.timeIntervalSince(startedAt) * 1000
+        let startMs = Date().timeIntervalSince(configuredAt) * 1000
+        logger.notice("[AudioTiming] 設定 \(configureMs, format: .fixed(precision: 0)) ms，startRunning \(startMs, format: .fixed(precision: 0)) ms")
         
         DispatchQueue.main.async {
             self.isRecording = true

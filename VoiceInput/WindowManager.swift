@@ -200,9 +200,11 @@ struct FloatingPanelView: View {
     private var normalStatusView: some View {
         switch viewModel.appState {
         case .idle:
-            Text(AppStatusMessage.waitingForInput)
+            // 流程結束後視窗仍短暫顯示最終結果
+            Text(viewModel.transcribedText.isEmpty ? AppStatusMessage.waitingForInput : viewModel.transcribedText)
                 .foregroundColor(.white)
                 .font(.system(size: 14, weight: .medium))
+                .lineLimit(2)
 
         case .recording:
             Text(viewModel.transcribedText.isEmpty ? AppStatusMessage.listening : viewModel.transcribedText)

@@ -34,6 +34,8 @@ enum TimeConstants {
     static let debounceInterval: Double = 0.3
     /// 浮動視窗隱藏延遲：顯示最終結果後等待此時間才隱藏
     static let windowHideDelay: Double = 1.0
+    /// 錯誤訊息顯示時間
+    static let errorDisplayDelay: Double = 2.0
     /// 焦點切換延遲：確保目標應用程式取得焦點
     static let focusSwitchDelay: Double = 0.1
     /// 等待最終辨識結果的上限：逾時則以目前已有的文字繼續
@@ -79,6 +81,9 @@ class VoiceInputViewModel: ObservableObject {
 
     /// A2.1:LLM 設定透過注入,測試時可替換為 mock
     private let llmSettingsViewModel: LLMSettingsViewModel
+
+    /// LLM 服務透過注入,測試時可替換網路層
+    private let llmService: LLMService
 
     /// A2.2:模型管理器透過注入,測試時可替換為 mock
     private let modelManager: ModelManager
@@ -155,6 +160,12 @@ class VoiceInputViewModel: ObservableObject {
     /// 目前等待中的轉寫結束識別碼;完成回呼與逾時只有先到者生效
     private var pendingFinishID: UUID?
 
+    /// 等待中的浮動視窗隱藏工作
+    private var windowHideTask: Task<Void, Never>?
+
+    /// 進行中的 LLM 修正；取消後改用原文
+    private var llmCorrectionTask: Task<Void, Never>?
+
     /// 權限管理員
     // 注意：不使用 @ObservedObject，因為該 wrapper 只在 SwiftUI View 中有效。
     // 子物件的 objectWillChange 透過 Combine 在 setupTranscriptionManager() 中手動橋接。
@@ -179,6 +190,7 @@ class VoiceInputViewModel: ObservableObject {
         inputSimulator: InputSimulatorProtocol,
         historyManager: HistoryManager? = nil,
         llmSettingsViewModel: LLMSettingsViewModel? = nil,
+        llmService: LLMService? = nil,
         modelManager: ModelManager? = nil,
         userDefaults: UserDefaults = .standard,
         clock: Clock = SystemClock(),
@@ -189,6 +201,7 @@ class VoiceInputViewModel: ObservableObject {
         self.inputSimulator = inputSimulator
         self.historyManager = historyManager ?? AppDelegate.sharedHistoryManager
         self.llmSettingsViewModel = llmSettingsViewModel ?? AppDelegate.sharedLLMSettingsViewModel
+        self.llmService = llmService ?? LLMService.shared
         self.modelManager = modelManager ?? AppDelegate.sharedModelManager
         self.userDefaults = userDefaults
         self.clock = clock
@@ -211,6 +224,9 @@ class VoiceInputViewModel: ObservableObject {
         refreshAudioDevices()
         setupTranscriptionManager()
         setupDeviceObservers()
+        self.modelManager.modelSelected
+            .sink { [weak self] in self?.preloadWhisperModelIfNeeded() }
+            .store(in: &cancellables)
         preloadWhisperModelIfNeeded()
     }
 
@@ -355,6 +371,13 @@ class VoiceInputViewModel: ObservableObject {
     /// Controller 回調：處理開始錄音請求
     private func handleStartRecordingRequest() {
         logger.info("[HotkeyFlow] 收到 start 請求，mode=\(self.recordingTriggerMode), appState=\(String(describing: self.appState))")
+        // LLM 修正中再按一次快捷鍵：跳過修正，直接插入原文
+        if appState == .enhancing {
+            logger.info("[HotkeyFlow] 跳過 LLM 修正，改用原文")
+            llmCorrectionTask?.cancel()
+            return
+        }
+
         // 如果不在閒置狀態，忽略
         guard appState == .idle else {
             logger.info("[HotkeyFlow] 忽略 start：非 idle，appState=\(String(describing: self.appState))")
@@ -402,7 +425,7 @@ class VoiceInputViewModel: ObservableObject {
     private func cancelRecording() {
         audioEngine.stopRecording()
         hotkeyController.isRecording = false
-        transcriptionManager.stopTranscription()
+        transcriptionManager.cancelTranscription()
         WindowManager.shared.hideFloatingWindow()
         appState = .idle
         transcribedText = AppStatusMessage.waitingForInput
@@ -410,7 +433,9 @@ class VoiceInputViewModel: ObservableObject {
 
     /// 使用 Whisper 時預先在背景載入模型,避免第一次錄音才載入
     private func preloadWhisperModelIfNeeded() {
-        guard currentSpeechEngine == .whisper,
+        // 錄音或轉寫中不可更換服務，否則會遺失進行中的內容；下次錄音時會重新配置
+        guard appState == .idle,
+              currentSpeechEngine == .whisper,
               let modelURL = modelManager.getSelectedModelURL() else { return }
         transcriptionManager.configure(engine: .whisper, modelURL: modelURL, language: selectedLanguage)
         transcriptionManager.preloadModel()
@@ -418,6 +443,10 @@ class VoiceInputViewModel: ObservableObject {
 
     /// 開始錄音
     private func startRecording() {
+        // 上一次的視窗可能仍在等待隱藏，避免關掉這次的視窗
+        windowHideTask?.cancel()
+        lastLLMError = nil
+
         // 確保 WindowManager 已有 viewModel 設定
         if WindowManager.shared.viewModel == nil {
             WindowManager.shared.viewModel = self
@@ -472,13 +501,7 @@ class VoiceInputViewModel: ObservableObject {
             appState = .idle
             transcribedText = "\(AppStatusMessage.recordingFailedPrefix)\(error.localizedDescription)"
             // 延遲 2 秒後再隱藏視窗，讓使用者能看清錯誤
-            Task { @MainActor [weak self] in
-                await self?.clock.sleep(for: .seconds(2.0))
-                // 期間若已開始新的錄音，不要關掉新的視窗
-                guard let self, self.appState == .idle else { return }
-                WindowManager.shared.hideFloatingWindow()
-                self.transcribedText = AppStatusMessage.waitingForInput
-            }
+            scheduleWindowHide(after: TimeConstants.errorDisplayDelay)
         }
     }
 
@@ -539,8 +562,8 @@ class VoiceInputViewModel: ObservableObject {
                 proceedToInsertAndHide()
             }
         } else {
-            // 無有效文字，直接隱藏視窗
-            hideWindow()
+            // 無有效文字，直接結束
+            finishSession()
         }
     }
 
@@ -553,9 +576,9 @@ class VoiceInputViewModel: ObservableObject {
             vocabulary: DictionaryManager.shared.vocabularyTerms()
         )
 
-        Task {
+        llmCorrectionTask = Task {
             do {
-                let correctedText = try await LLMService.shared.correctText(
+                let correctedText = try await llmService.correctText(
                     text: transcribedText,
                     prompt: config.prompt,
                     provider: config.provider,
@@ -566,6 +589,12 @@ class VoiceInputViewModel: ObservableObject {
                 )
                 
                 await MainActor.run { [weak self] in
+                    // 使用者已選擇跳過，保留原文
+                    guard !Task.isCancelled else {
+                        completion()
+                        return
+                    }
+
                     // 若選擇繁體中文，將簡體中文轉換為繁體中文
                     var processedText = correctedText
                     if self?.selectedLanguage == "zh-TW" {
@@ -580,9 +609,11 @@ class VoiceInputViewModel: ObservableObject {
                 }
             } catch {
                 await MainActor.run { [weak self] in
-                    // 若修正失敗，保留原文繼續執行，並記錄錯誤訊息
-                    self?.lastLLMError = error.localizedDescription
-                    self?.logger.error("LLM 修正失敗: \(error.localizedDescription)")
+                    // 若修正失敗，保留原文繼續執行，並記錄錯誤訊息（使用者主動跳過不算錯誤）
+                    if !Task.isCancelled {
+                        self?.lastLLMError = error.localizedDescription
+                        self?.logger.error("LLM 修正失敗: \(error.localizedDescription)")
+                    }
                     
                     completion()
                 }
@@ -592,12 +623,14 @@ class VoiceInputViewModel: ObservableObject {
 
     /// 執行插入文字並隱藏視窗
     private func proceedToInsertAndHide() {
+        // 先存下文字：回到待機後新的錄音會清空 transcribedText
+        let text = transcribedText
         Task { @MainActor in
-            historyManager.addHistoryIfNeeded(transcribedText)
+            historyManager.addHistoryIfNeeded(text)
         }
 
         // 自動插入文字到當前應用程式
-        if autoInsertText && !transcribedText.isEmpty && transcribedText != AppStatusMessage.waitingForInput {
+        if autoInsertText && !text.isEmpty && text != AppStatusMessage.waitingForInput {
             // 檢查輔助功能權限
             // 注意：PermissionManager completion 不保證在主執行緒回呼，
             // 因此用 Task @MainActor 確保後續存取 @MainActor 屬性的安全性。
@@ -605,54 +638,42 @@ class VoiceInputViewModel: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if granted {
-                        self.insertText()
+                        self.insertText(text)
                     }
-
-                    // 如果有 LLM 錯誤，先顯示錯誤訊息一段時間後再隱藏
-                    if self.lastLLMError != nil {
-                        // 設定狀態為顯示錯誤（保持懸浮視窗可見）
-                        Task { @MainActor [weak self] in
-                            await self?.clock.sleep(for: .seconds(2.0))
-                            self?.lastLLMError = nil // 清除錯誤訊息
-                            self?.hideWindow()
-                        }
-                    } else {
-                        self.hideWindow()
-                    }
+                    self.finishSession()
                 }
             }
         } else {
-            // 如果有 LLM 錯誤，先顯示錯誤訊息一段時間後再隱藏
-            if lastLLMError != nil {
-                Task { @MainActor [weak self] in
-                    await self?.clock.sleep(for: .seconds(2.0))
-                    self?.lastLLMError = nil
-                    self?.hideWindow()
-                }
-            } else {
-                hideWindow()
-            }
+            finishSession()
         }
     }
 
     /// 插入文字到當前焦點
-    private func insertText() {
+    private func insertText(_ text: String) {
         // 延遲確保焦點切換
         Task { @MainActor [weak self] in
             await self?.clock.sleep(for: .seconds(TimeConstants.focusSwitchDelay))
-            guard let self else { return }
-            self.inputSimulator.insertText(self.transcribedText)
+            self?.inputSimulator.insertText(text)
         }
     }
 
-    /// 隱藏浮動視窗
-    private func hideWindow() {
-        // 顯示最終結果一段時間後隱藏
-        Task { @MainActor [weak self] in
-            await self?.clock.sleep(for: .seconds(TimeConstants.windowHideDelay))
+    /// 結束本次流程：立即回到待機以接受下一次錄音，視窗則延後隱藏
+    private func finishSession() {
+        appState = .idle
+        // 有 LLM 錯誤時多顯示一段時間
+        let errorDelay = lastLLMError == nil ? 0 : TimeConstants.errorDisplayDelay
+        scheduleWindowHide(after: errorDelay + TimeConstants.windowHideDelay)
+    }
+
+    /// 延遲後隱藏浮動視窗並清除顯示內容；開始新的錄音時會取消
+    private func scheduleWindowHide(after seconds: Double) {
+        windowHideTask?.cancel()
+        windowHideTask = Task { @MainActor [weak self] in
+            await self?.clock.sleep(for: .seconds(seconds))
+            guard let self, !Task.isCancelled else { return }
             WindowManager.shared.hideFloatingWindow()
-            self?.appState = .idle
-            self?.transcribedText = AppStatusMessage.waitingForInput
+            self.lastLLMError = nil
+            self.transcribedText = AppStatusMessage.waitingForInput
         }
     }
 

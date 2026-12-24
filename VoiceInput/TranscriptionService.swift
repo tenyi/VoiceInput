@@ -13,6 +13,8 @@ protocol TranscriptionServiceProtocol {
     /// 停止服務（優雅停止：等待最終結果）
     /// - Parameter completion: 最終結果已回報（或確定不會再有結果）時呼叫一次
     func stop(completion: @escaping () -> Void)
+    /// 取消服務：丟棄已收到的音訊，不產生最終結果
+    func cancel()
     /// 處理音訊緩衝區
     func process(buffer: AVAudioPCMBuffer)
     /// 預先載入資源（如 Whisper 模型），避免第一次錄音才載入
@@ -120,6 +122,10 @@ final class SFSpeechTranscriptionService: TranscriptionServiceProtocol {
                 self.cleanupRecognition()
             }
         }
+    }
+
+    func cancel() {
+        cleanupRecognition()
     }
 
     /// 處理接收到的音訊緩衝區

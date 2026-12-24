@@ -69,6 +69,34 @@ struct InputSimulatorTests {
         #expect(mockPasteboard.writeObjectsCalls.count == 1)
     }
 
+    /// 還原前再次貼上時,應還原最初的內容,而非前一次的轉錄文字
+    @Test("連續 pasteText 還原最初的剪貼簿內容")
+    @MainActor
+    func pasteText_twiceBeforeRestore_restoresOriginal() async throws {
+        func item(_ text: String) -> NSPasteboardItem {
+            let item = NSPasteboardItem()
+            item.setString(text, forType: .string)
+            return item
+        }
+        let mockPasteboard = MockPasteboard()
+        mockPasteboard.mockPasteboardItems = [item("original")]
+        let simulator = InputSimulator()
+        simulator.pasteboard = mockPasteboard
+        simulator.simulateKeyEventsOverride = { }
+        simulator.clock = TestClock()
+
+        simulator.pasteText("first")
+        mockPasteboard.mockPasteboardItems = [item("first")]
+        simulator.pasteText("second")
+
+        for _ in 0..<100 where mockPasteboard.writeObjectsCalls.count < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let restored = mockPasteboard.writeObjectsCalls.flatMap { $0 }
+            .compactMap { ($0 as? NSPasteboardItem)?.string(forType: .string) }
+        #expect(restored == ["original", "original"])
+    }
+
     // MARK: - B3.4 文字輸入測試
 
     /// insertText 應呼叫 simulateKeyEventsOverride(mock 攔截 CGEvent)

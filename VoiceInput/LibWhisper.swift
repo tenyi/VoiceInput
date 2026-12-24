@@ -7,6 +7,23 @@ import whisper
 #error("Unable to import whisper module. Please check whisper.xcframework linkage.")
 #endif
 
+/// 從 WhisperContext 外部中止進行中推論的旗標（推論期間 actor 被佔用，無法透過 actor 方法通知）
+nonisolated final class WhisperAbortFlag: Sendable {
+    private let state = OSAllocatedUnfairLock(initialState: false)
+
+    var isAborted: Bool { state.withLock { $0 } }
+
+    func abort() {
+        state.withLock { $0 = true }
+    }
+}
+
+/// whisper.cpp 於運算前查詢是否中止；可能在任意執行緒呼叫
+nonisolated private func whisperAbortCallback(_ data: UnsafeMutableRawPointer?) -> Bool {
+    guard let data else { return false }
+    return Unmanaged<WhisperAbortFlag>.fromOpaque(data).takeUnretainedValue().isAborted
+}
+
 actor WhisperContext {
     private var context: OpaquePointer?
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "VoiceInput", category: "WhisperContext")
@@ -33,7 +50,10 @@ actor WhisperContext {
         }
     }
 
-    func transcribe(samples: [Float], language: String?) throws -> String {
+    /// - Throws: 被 `abortFlag` 中止時拋出 `CancellationError`
+    func transcribe(samples: [Float], language: String?, abortFlag: WhisperAbortFlag = WhisperAbortFlag()) throws -> String {
+        // 排隊期間就已中止，不必開始推論
+        guard !abortFlag.isAborted else { throw CancellationError() }
         guard let context else {
             throw WhisperError.notInitialized
         }
@@ -46,9 +66,14 @@ actor WhisperContext {
         params.translate = false
         params.no_context = true
         params.single_segment = false
-        params.temperature = 0.2
+        // 溫度大於 0 會讓 greedy 解碼跑 best_of 個候選，明顯變慢；解碼失敗時仍會依 temperature_inc 升溫重試
+        params.temperature = 0
         params.offset_ms = 0
         params.n_threads = Int32(Self.pCoreCount)
+        params.abort_callback = whisperAbortCallback
+        params.abort_callback_user_data = Unmanaged.passUnretained(abortFlag).toOpaque()
+        // 指標不持有旗標，確保它活到推論結束
+        defer { withExtendedLifetime(abortFlag) {} }
 
         whisper_reset_timings(context)
         let langCode = whisperLanguageCode(from: language)
@@ -67,6 +92,7 @@ actor WhisperContext {
             }
         }
 
+        guard !abortFlag.isAborted else { throw CancellationError() }
         guard result == 0 else {
             logger.error("whisper_full 失敗，result=\(result)")
             throw WhisperError.whisperCoreFailed

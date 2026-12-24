@@ -60,7 +60,8 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
 
     private var whisperContext: WhisperContext?
     private var modelURL: URL?
-    private var selectedLanguage: String
+    /// 辨識語言；下一次推論生效，不需重載模型
+    var selectedLanguage: String
     private var securityScopedAccess = false
 
     private var accumulatedBuffer: [Float] = []
@@ -69,6 +70,9 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
     nonisolated private let maxBufferCapacity: Int = 16000 * 60 * 5
     /// 開始部分轉寫的最短音訊時長（秒）
     nonisolated private let partialTranscriptionMinDuration: Double = 1.0
+    /// 兩次部分轉寫之間至少要累積的新音訊（1.5 秒），
+    /// 避免部分轉寫接連不斷，使最終轉寫幾乎每次都得排隊
+    nonisolated private let partialTranscriptionMinNewFrames: Int = 16000 * 3 / 2
     /// C-1 修復：部分轉寫的滑動視窗大小（30 秒 = 16000 Hz * 30s）
     /// 限制每次部分轉寫的音訊量,避免錄製時間越長轉錄成本越高(O(n²) -> O(n))
     nonisolated private let partialWindowFrames: Int = 16000 * 30
@@ -80,6 +84,12 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
 
     private var isRunning = false
     private var isTranscribing = false
+    /// 目前錄音的識別碼；start() 與 cancel() 會遞增，舊錄音的非同步結果據此丟棄
+    private var sessionID = 0
+    /// 進行中推論的中止旗標
+    private var activeAbortFlag: WhisperAbortFlag?
+    /// 上一次部分轉寫結束時的 buffer 長度
+    private var lastPartialEndFrameCount = 0
     private var pendingFinalTranscription = false
     /// C-2 修復：追蹤正在進行的 process() 呼叫數量,stop() 須等待其歸零才快照 buffer
     private var inFlightProcessingCount = 0
@@ -117,9 +127,8 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
     }
 
     func start() {
+        invalidateCurrentSession()
         isRunning = true
-        isTranscribing = false
-        pendingFinalTranscription = false
         // 預留 5 分鐘的音訊容量（使用 maxBufferCapacity），
         // 避免先前預留 1 小時（~230MB）造成不必要的大量記憶體佔用。
         // 使用 keepingCapacity:false 讓 Swift 依實際使用量動態擴增。
@@ -128,6 +137,23 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
 
         // H-6 修復:模型未就緒時於背景載入(通常已由 preload() 預先載入)
         loadModelIfNeeded()
+    }
+
+    func cancel() {
+        isRunning = false
+        invalidateCurrentSession()
+        accumulatedBuffer.removeAll(keepingCapacity: false)
+    }
+
+    /// 讓目前錄音的推論與待處理工作全部失效
+    private func invalidateCurrentSession() {
+        sessionID += 1
+        activeAbortFlag?.abort()
+        activeAbortFlag = nil
+        isTranscribing = false
+        pendingFinalTranscription = false
+        lastPartialEndFrameCount = 0
+        completeStop()
     }
 
     func preload() {
@@ -190,6 +216,9 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
     func stop(completion: @escaping () -> Void) {
         isRunning = false
         stopCompletion = completion
+        // 此時只可能是部分轉寫在跑，其結果會被最終轉寫取代，直接中止
+        activeAbortFlag?.abort()
+        let session = sessionID
 
         // C-2 修復:將最終轉寫邏輯排入 Task,先等待 in-flight 的 process()
         // 全部完成 append 後再快照 buffer,避免在 stop 期間靜默丟失音訊。
@@ -201,13 +230,14 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
             while self.inFlightProcessingCount > 0 && Date() < deadline {
                 try? await Task.sleep(nanoseconds: 10_000_000)  // 10ms
             }
+            guard session == self.sessionID else { return }
 
             if self.isTranscribing {
                 // 轉寫正在進行中,標記等待最後一次轉寫完成
                 self.pendingFinalTranscription = true
             } else {
                 // 此時所有 in-flight 已完成,buffer 已是完整快照
-                await self.transcribeFinalIfNeeded()
+                await self.transcribeFinalIfNeeded(session: session)
             }
         }
     }
@@ -219,6 +249,7 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
         // Task 建立成本極低,直接從 tap 執行緒建立 Task @MainActor 即可。
         Task { @MainActor [weak self] in
             guard let self = self else { return }
+            let session = self.sessionID
 
             // C-2 修復:追蹤 in-flight 數量,讓 stop() 能等待所有
             // 已在轉換管線中的 buffer 完成 append 後再快照。
@@ -229,6 +260,9 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
             guard let converted = await self.audioConverterActor.convertTo16kHz(buffer: buffer), !converted.isEmpty else {
                 return
             }
+
+            // 轉換期間錄音已取消或換成新的錄音,不可混入
+            guard session == self.sessionID else { return }
 
             // C-2 修復:即使 isRunning 已被 stop() 設為 false,仍 append buffer。
             // 因為這些 buffer 是在 stop() 之前就已進入管線,丟掉會造成資料缺漏。
@@ -248,7 +282,10 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
             guard self.isModelReady, self.isPartialTranscriptionEnabled else { return }
 
             let duration = Double(self.accumulatedBuffer.count) / Double(self.sampleRate)
-            let shouldStartChunk = duration > self.partialTranscriptionMinDuration && !self.isTranscribing
+            let newFrames = self.accumulatedBuffer.count - self.lastPartialEndFrameCount
+            // 第一次部分轉寫只看最短時長,之後才要求累積足夠的新音訊
+            let hasEnoughNewAudio = self.lastPartialEndFrameCount == 0 || newFrames >= self.partialTranscriptionMinNewFrames
+            let shouldStartChunk = duration > self.partialTranscriptionMinDuration && hasEnoughNewAudio && !self.isTranscribing
             if shouldStartChunk {
                 Task {
                     await self.transcribeChunkIfNeeded()
@@ -265,8 +302,12 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
             return
         }
 
-        guard !isTranscribing, !accumulatedBuffer.isEmpty else { return }
+        // 排程後可能已停止錄音,此時不再開始部分轉寫
+        guard isRunning, !isTranscribing, !accumulatedBuffer.isEmpty else { return }
         isTranscribing = true
+        let session = sessionID
+        let abortFlag = WhisperAbortFlag()
+        activeAbortFlag = abortFlag
 
         // C-1 修復:只轉寫最近 30 秒的滑動視窗,而非整段 buffer。
         // 避免每 1 秒都重跑整段累積音訊,將成本從 O(n²) 降為 O(n)。
@@ -277,22 +318,29 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
 
         do {
             let startedAt = Date()
-            let text = try await context.transcribe(samples: frames, language: selectedLanguage)
+            let text = try await context.transcribe(samples: frames, language: selectedLanguage, abortFlag: abortFlag)
+            guard session == sessionID else { return }
             recordTranscriptionDuration(Date().timeIntervalSince(startedAt), frameCount: frames.count)
             if !text.isEmpty {
                 onTranscriptionResult?(.success(text))
             }
+        } catch is CancellationError {
+            // stop()、start() 或 cancel() 中止,不是錯誤
+            guard session == sessionID else { return }
         } catch {
+            guard session == sessionID else { return }
             logger.error("Whisper chunk 轉錄失敗: \(error.localizedDescription)")
             onTranscriptionResult?(.failure(error))
         }
 
+        lastPartialEndFrameCount = accumulatedBuffer.count
         finalizeTranscriptionCycle()
     }
 
-    private func transcribeFinalIfNeeded() async {
+    private func transcribeFinalIfNeeded(session: Int) async {
         // 模型可能仍在載入(剛啟動就錄音),等載入完成
         await modelLoadTask?.value
+        guard session == sessionID else { return }
 
         guard !isTranscribing else {
             pendingFinalTranscription = true
@@ -310,16 +358,20 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
 
         isTranscribing = true
         pendingFinalTranscription = false
+        let abortFlag = WhisperAbortFlag()
+        activeAbortFlag = abortFlag
         let frames = accumulatedBuffer
 
         do {
             let startedAt = Date()
-            let text = try await context.transcribe(samples: frames, language: selectedLanguage)
+            let text = try await context.transcribe(samples: frames, language: selectedLanguage, abortFlag: abortFlag)
+            guard session == sessionID else { return }
             recordTranscriptionDuration(Date().timeIntervalSince(startedAt), frameCount: frames.count)
             if !text.isEmpty {
                 onTranscriptionResult?(.success(text))
             }
         } catch {
+            guard session == sessionID else { return }
             logger.error("Whisper final 轉錄失敗: \(error.localizedDescription)")
             onTranscriptionResult?(.failure(error))
         }
@@ -330,11 +382,13 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
 
     private func finalizeTranscriptionCycle() {
         isTranscribing = false
+        activeAbortFlag = nil
+        let session = sessionID
         let shouldRunFinal = !isRunning && pendingFinalTranscription
 
         if shouldRunFinal {
             Task {
-                await transcribeFinalIfNeeded()
+                await transcribeFinalIfNeeded(session: session)
             }
         }
     }

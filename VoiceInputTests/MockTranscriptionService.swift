@@ -36,6 +36,14 @@ class MockTranscriptionService: TranscriptionServiceProtocol {
         }
     }
 
+    /// 記錄 cancel() 被呼叫的次數
+    var cancelCallCount = 0
+
+    /// 取消服務
+    func cancel() {
+        cancelCallCount += 1
+    }
+
     /// 模擬最終結果完成
     func completeStop() {
         pendingStopCompletion?()

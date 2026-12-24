@@ -42,7 +42,7 @@ final class HistoryManagerSaveErrorTests: XCTestCase {
     }
 
     func test_successfulSave_clearsLastError() {
-        let manager = HistoryManager(fileSystem: DefaultFileSystem.shared)
+        let manager = HistoryManager(fileSystem: MockFileSystem())
         // 正常寫入不應設定 lastSaveError
         manager.addHistoryIfNeeded("正常文字 \(UUID().uuidString)")
         XCTAssertNil(manager.lastSaveError)
