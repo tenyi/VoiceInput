@@ -456,7 +456,8 @@ struct VoiceInputTests {
         clock: Clock,
         inputSimulator: MockInputSimulator? = nil,
         hotkey: MockHotkeyManager? = nil,
-        llmNetwork: NetworkProviderProtocol? = nil
+        llmNetwork: NetworkProviderProtocol? = nil,
+        historyManager: HistoryManager? = nil
     ) async throws -> VoiceInputViewModel {
         let suiteName = "TestDefaults-\(UUID().uuidString)"
         guard let mockDefaults = UserDefaults(suiteName: suiteName) else {
@@ -475,7 +476,7 @@ struct VoiceInputTests {
             audioEngine: MockAudioEngine(),
             inputSimulator: inputSimulator ?? MockInputSimulator(),
             // 隔離使用者真實的歷史紀錄與 LLM 設定,避免測試寫入檔案或呼叫真實 API
-            historyManager: HistoryManager(fileSystem: MockFileSystem()),
+            historyManager: historyManager ?? HistoryManager(fileSystem: MockFileSystem()),
             llmSettingsViewModel: llmSettings,
             llmService: LLMService(networkProvider: llmNetwork ?? MockNetworkProvider()),
             userDefaults: mockDefaults,
@@ -586,6 +587,28 @@ struct VoiceInputTests {
         clock.releaseAll()
         await waitUntil { input.insertedText != nil }
         #expect(input.insertedText == "原文")
+    }
+
+    /// LLM 修正後,歷史紀錄應同時保存最終文字與原文
+    @Test
+    @MainActor
+    func viewModel_llmCorrection_keepsRawTextInHistory() async throws {
+        let service = MockTranscriptionService()
+        service.completesStopImmediately = false
+        let network = MockNetworkProvider()
+        network.mockData = Data(#"{"message":{"role":"assistant","content":"修正後"},"done":true}"#.utf8)
+        let history = HistoryManager(fileSystem: MockFileSystem())
+        let viewModel = try await makeViewModelAndStopRecording(
+            service: service, clock: ManualClock(), llmNetwork: network, historyManager: history
+        )
+
+        service.simulateResult(.success("修正前"))
+        service.completeStop()
+        await waitUntil { !history.transcriptionHistory.isEmpty }
+
+        #expect(viewModel.lastLLMError == nil)
+        #expect(history.transcriptionHistory.first?.text == "修正後")
+        #expect(history.transcriptionHistory.first?.rawText == "修正前")
     }
 
     /// 選擇模型後立即預載,但錄音中不可更換服務

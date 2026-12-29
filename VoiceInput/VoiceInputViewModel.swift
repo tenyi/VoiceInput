@@ -566,10 +566,11 @@ class VoiceInputViewModel: ObservableObject {
             if self.llmSettingsViewModel.llmEnabled {
                 // 啟用 LLM 修正：設置為增強中狀態
                 appState = .enhancing
+                let rawText = transcribedText
 
                 performLLMCorrection { [weak self] in
                     self?.appState = .transcribing
-                    self?.proceedToInsertAndHide()
+                    self?.proceedToInsertAndHide(rawText: rawText)
                 }
             } else {
                 // 未啟用 LLM：直接插入文字並隱藏
@@ -630,11 +631,12 @@ class VoiceInputViewModel: ObservableObject {
     }
 
     /// 執行插入文字並隱藏視窗
-    private func proceedToInsertAndHide() {
+    /// - Parameter rawText: LLM 修正前的原文，供歷史紀錄保存
+    private func proceedToInsertAndHide(rawText: String? = nil) {
         // 先存下文字：回到待機後新的錄音會清空 transcribedText
         let text = transcribedText
         Task { @MainActor in
-            historyManager.addHistoryIfNeeded(text)
+            historyManager.addHistoryIfNeeded(text, rawText: rawText)
         }
 
         // 自動插入文字到當前應用程式

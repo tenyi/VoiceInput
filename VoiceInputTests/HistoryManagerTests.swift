@@ -108,6 +108,33 @@ struct HistoryManagerTests {
         #expect(manager.transcriptionHistory.isEmpty)
     }
 
+    // MARK: - LLM 修正前原文
+
+    @Test("rawText 只在與最終文字不同時保存，且重新載入後保留")
+    @MainActor
+    func addHistory_rawText_savedOnlyWhenDifferent() {
+        let fs = MockFileSystem()
+        let manager = HistoryManager(fileSystem: fs)
+        manager.addHistoryIfNeeded("相同", rawText: "相同 ")
+        manager.addHistoryIfNeeded("修正後", rawText: "修正前")
+
+        let reloaded = HistoryManager(fileSystem: fs)
+        #expect(reloaded.transcriptionHistory.map(\.rawText) == ["修正前", nil])
+    }
+
+    @Test("沒有 rawText 欄位的舊資料可正常載入")
+    @MainActor
+    func loadHistory_withoutRawText_decodesAsNil() {
+        let fs = MockFileSystem()
+        let fileURL = URL(fileURLWithPath: "/mock/ApplicationSupport/VoiceInput/transcription_history.json")
+        fs.files[fileURL] = Data(#"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","text":"舊資料","createdAt":0}]"#.utf8)
+
+        let manager = HistoryManager(fileSystem: fs)
+
+        #expect(manager.transcriptionHistory.map(\.text) == ["舊資料"])
+        #expect(manager.transcriptionHistory.first?.rawText == nil)
+    }
+
     // MARK: - B4.4 loadHistory 損壞資料測試
 
     /// 載入損壞 JSON 時回退到空陣列(對應 H-2 修復)

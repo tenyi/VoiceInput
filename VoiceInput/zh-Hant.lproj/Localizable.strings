@@ -153,6 +153,7 @@
 "history.section.recent" = "最近 10 筆輸入";
 "history.empty" = "目前沒有歷史輸入";
 "history.copy" = "複製";
+"history.copyRaw" = "複製原文（LLM 修正前）";
 "history.delete.help" = "刪除此筆紀錄";
 "history.footer" = "可快速複製或刪除歷史文字";
 

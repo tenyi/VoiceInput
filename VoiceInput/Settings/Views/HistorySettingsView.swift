@@ -46,6 +46,19 @@ struct HistorySettingsView: View {
                                 .help(String(localized: "history.copy"))
                                 .accessibilityLabel(String(localized: "history.copy"))
 
+                                if let rawText = item.rawText {
+                                    Button {
+                                        let pasteboard = NSPasteboard.general
+                                        pasteboard.clearContents()
+                                        pasteboard.setString(rawText, forType: .string)
+                                    } label: {
+                                        Image(systemName: "arrow.uturn.backward")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help(String(localized: "history.copyRaw"))
+                                    .accessibilityLabel(String(localized: "history.copyRaw"))
+                                }
+
                                 Button {
                                     historyManager.deleteHistoryItem(item)
                                 } label: {

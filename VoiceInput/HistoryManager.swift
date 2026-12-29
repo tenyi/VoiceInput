@@ -6,6 +6,8 @@ import os
 struct TranscriptionHistoryItem: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
     let text: String
+    /// LLM 修正前的原文；未經修正或內容相同時為 nil
+    var rawText: String? = nil
     let createdAt: Date
 }
 
@@ -73,13 +75,19 @@ class HistoryManager: ObservableObject {
     }
     
     /// 添加轉錄歷史（僅保留最近 10 筆）
-    func addHistoryIfNeeded(_ text: String) {
+    /// - Parameter rawText: LLM 修正前的原文，與 `text` 不同時才保存
+    func addHistoryIfNeeded(_ text: String, rawText: String? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != AppStatusMessage.waitingForInput, !trimmed.hasPrefix(AppStatusMessage.recognitionErrorPrefix) else {
             return
         }
 
-        let item = TranscriptionHistoryItem(text: trimmed, createdAt: Date())
+        let trimmedRaw = rawText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let item = TranscriptionHistoryItem(
+            text: trimmed,
+            rawText: trimmedRaw == trimmed ? nil : trimmedRaw,
+            createdAt: Date()
+        )
         transcriptionHistory.insert(item, at: 0)
         if transcriptionHistory.count > 10 {
             transcriptionHistory = Array(transcriptionHistory.prefix(10))

@@ -150,6 +150,7 @@
 "history.section.recent" = "最近 10 条输入";
 "history.empty" = "暂无历史输入";
 "history.copy" = "复制";
+"history.copyRaw" = "复制原文（LLM 修正前）";
 "history.delete.help" = "删除此条记录";
 "history.footer" = "可快速复制或删除历史文字";
 

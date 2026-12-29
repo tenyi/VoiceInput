@@ -153,6 +153,7 @@
 "history.section.recent" = "Recent 10 Inputs";
 "history.empty" = "No history yet";
 "history.copy" = "Copy";
+"history.copyRaw" = "Copy original (before LLM correction)";
 "history.delete.help" = "Delete this record";
 "history.footer" = "Quickly copy or delete history text";
 
