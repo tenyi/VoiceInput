@@ -51,14 +51,14 @@ extension WhisperError: LocalizedError {
     }
 }
 
-/// 使用 whisper.xcframework C API 的轉錄服務
+/// 使用本機模型（Whisper 或 Cohere Transcribe）的轉錄服務
 @MainActor
 final class WhisperTranscriptionService: TranscriptionServiceProtocol {
     nonisolated private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "VoiceInput", category: "WhisperService")
 
     var onTranscriptionResult: ((Result<String, Error>) -> Void)?
 
-    private var whisperContext: WhisperContext?
+    private var whisperContext: (any LocalSpeechModel)?
     private var modelURL: URL?
     /// 辨識語言；下一次推論生效，不需重載模型
     var selectedLanguage: String
@@ -168,11 +168,11 @@ final class WhisperTranscriptionService: TranscriptionServiceProtocol {
 
         modelLoadTask = Task { [weak self] in
             // 大模型載入需數秒,放到背景執行緒避免凍結 UI
-            let result = await Task.detached(priority: .userInitiated) { () -> Result<WhisperContext, Error> in
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<any LocalSpeechModel, Error> in
                 do {
-                    let context = try WhisperContext(modelPath: path)
+                    let context = try loadLocalSpeechModel(path: path)
                     // 預熱:第一次推論需初始化 GPU 資源,先以 1 秒靜音跑一次
-                    _ = try? await context.transcribe(samples: [Float](repeating: 0, count: 16000), language: language)
+                    _ = try? await context.transcribe(samples: [Float](repeating: 0, count: 16000), language: language, abortFlag: WhisperAbortFlag())
                     return .success(context)
                 } catch {
                     return .failure(error)

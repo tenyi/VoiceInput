@@ -34,10 +34,13 @@ jobs:
           chmod +x scripts/download-whisper.sh
           ./scripts/download-whisper.sh 1.7.1
 
+      - name: ⚙️ 下載 TranscribeCpp.xcframework (Download transcribe.cpp framework)
+        run: ./scripts/download-transcribe.sh
+
       - name: 🧹 清理與設定環境 (Prepare build environment)
         run: |
           # 確保專案內可以找到 xcframework
-          ls -ld whisper.xcframework
+          ls -ld whisper.xcframework TranscribeCpp.xcframework
 
       - name: 🔍 執行 SwiftLint 檢查 (Run SwiftLint)
         run: |

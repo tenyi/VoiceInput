@@ -11,7 +11,7 @@
 
 "settings.pane.general.subtitle" = "管理系统权限、音频输入设备与快捷键行为";
 "settings.pane.transcription.subtitle" = "设置语音识别的主要语言";
-"settings.pane.model.subtitle" = "选择识别引擎与管理本地 Whisper 模型";
+"settings.pane.model.subtitle" = "选择识别引擎与管理本地模型";
 "settings.pane.llm.subtitle" = "使用大语言模型自动修正转写文本与标点";
 "settings.pane.dictionary.subtitle" = "自定义文本替换规则，自动校正专有名词";
 "settings.pane.history.subtitle" = "浏览最近的语音输入历史与快速复制";
@@ -41,12 +41,19 @@
 /* MARK: - TranscriptionSettingsView */
 "transcription.section.language" = "语言设置";
 "transcription.language.picker" = "识别语言";
+"transcription.section.output" = "输出格式";
+"transcription.fullwidth.toggle" = "使用全角标点";
+"transcription.fullwidth.footer" = "仅适用于中文。将中文语句的 , . ? ! : ; 转为全角，数字、时间与英文句子保持不变。";
 
 /* MARK: - ModelSettingsView */
 "model.section.engine" = "语音识别引擎";
 "model.engine.picker" = "识别引擎";
 "model.engine.apple.footer" = "使用 macOS 内置的 SFSpeechRecognizer，无需下载模型，但需联网。";
-"model.engine.whisper.footer" = "使用本地 Whisper 模型，需下载 .bin 模型文件。";
+"model.engine.whisper.footer" = "在这台 Mac 上离线识别。可在下方下载 Cohere Transcribe，或导入 Whisper (.bin)、Cohere (.gguf) 模型文件。";
+"model.engine.local" = "本地模型 (Whisper / Cohere)";
+"model.download.cohere" = "下载 Cohere (1.4 GB)";
+"model.download.downloading" = "正在下载模型...";
+"model.download.cancel" = "取消下载";
 
 "model.section.importProgress" = "导入进度";
 "model.import.importing" = "正在导入模型...";
@@ -55,7 +62,7 @@
 
 "model.section.importedModels" = "已导入的模型";
 "model.import.empty" = "尚未导入任何模型";
-"model.import.hint" = "点击下方按钮导入 Whisper 模型";
+"model.import.hint" = "点击下方按钮下载 Cohere Transcribe 或导入模型文件";
 "model.import.button" = "导入模型...";
 "model.import.footer" = "点击模型名称选择使用，点击删除图标移除模型";
 "model.import.count" = "%d 个";
@@ -189,7 +196,7 @@
 "status.transcribing" = "转写中...";
 "status.enhancing" = "增强中...";
 "status.recognitionErrorPrefix" = "识别错误：";
-"status.missingWhisperModel" = "请先在设置中选择有效的 Whisper 模型文件 (.bin)";
+"status.missingWhisperModel" = "请先在设置中选择有效的本地模型文件";
 "status.recordingFailedPrefix" = "录音启动失败：";
 "status.llmCorrectionFailed" = "LLM 修正失败";
 

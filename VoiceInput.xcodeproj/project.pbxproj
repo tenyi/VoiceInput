@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		2B7A10022F45000100AAA001 /* whisper.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B7A10012F45000100AAA001 /* whisper.xcframework */; };
 		2B7A10032F45000100AAA001 /* whisper.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 2B7A10012F45000100AAA001 /* whisper.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		2B7A10122F45000100AAA001 /* TranscribeCpp.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B7A10112F45000100AAA001 /* TranscribeCpp.xcframework */; };
+		2B7A10132F45000100AAA001 /* TranscribeCpp.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 2B7A10112F45000100AAA001 /* TranscribeCpp.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -36,6 +38,7 @@
 			dstSubfolderSpec = 10;
 			files = (
 				2B7A10032F45000100AAA001 /* whisper.xcframework in Embed Frameworks */,
+				2B7A10132F45000100AAA001 /* TranscribeCpp.xcframework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -47,6 +50,7 @@
 		2B15AB182F4028FA00780465 /* VoiceInputTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VoiceInputTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2B15AB222F4028FA00780465 /* VoiceInputUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VoiceInputUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2B7A10012F45000100AAA001 /* whisper.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = whisper.xcframework; sourceTree = "<group>"; };
+		2B7A10112F45000100AAA001 /* TranscribeCpp.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = TranscribeCpp.xcframework; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -73,6 +77,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2B7A10022F45000100AAA001 /* whisper.xcframework in Frameworks */,
+				2B7A10122F45000100AAA001 /* TranscribeCpp.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -118,6 +123,7 @@
 			isa = PBXGroup;
 			children = (
 				2B7A10012F45000100AAA001 /* whisper.xcframework */,
+				2B7A10112F45000100AAA001 /* TranscribeCpp.xcframework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";

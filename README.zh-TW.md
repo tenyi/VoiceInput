@@ -112,6 +112,12 @@ sh run-tests-10x.sh
 
 ## 推薦模型
 
+### Cohere Transcribe 2.0（速度快，中英夾雜效果佳）
+
+在「模型」頁面選擇本機模型，按「下載 Cohere (1.4 GB)」即可使用，不需另外安裝 Ollama。模型採 Apache 2.0 授權，由 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 在本機執行。
+
+從原始碼編譯前，請先執行 `./scripts/download-transcribe.sh` 下載所需框架。
+
 ### 聯發科 Breeze ASR 模型（繁體中文極力推薦）
 
 對於繁體中文辨識，推薦使用聯發科（MediaTek）的 Breeze ASR 模型：

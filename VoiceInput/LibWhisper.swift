@@ -76,7 +76,7 @@ actor WhisperContext {
         defer { withExtendedLifetime(abortFlag) {} }
 
         whisper_reset_timings(context)
-        let langCode = whisperLanguageCode(from: language)
+        let langCode = Self.whisperLanguageCode(from: language)
         let result: Int32
         if let langCode = langCode {
             result = langCode.withCString { cStr in
@@ -109,7 +109,7 @@ actor WhisperContext {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func whisperLanguageCode(from selectedLanguage: String?) -> String? {
+    static func whisperLanguageCode(from selectedLanguage: String?) -> String? {
         guard let selectedLanguage else { return nil }
 
         switch selectedLanguage {

@@ -24,6 +24,22 @@ struct TranscriptionSettingsView: View {
             } header: {
                 Text(String(localized: "transcription.section.language"))
             }
+
+            Section {
+                Toggle(isOn: $viewModel.useFullwidthPunctuation) {
+                    SettingsRowLabel(
+                        title: String(localized: "transcription.fullwidth.toggle"),
+                        symbol: "textformat",
+                        tint: .indigo
+                    )
+                }
+            } header: {
+                Text(String(localized: "transcription.section.output"))
+            } footer: {
+                Text(String(localized: "transcription.fullwidth.footer"))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
         }
         .formStyle(.grouped)
     }

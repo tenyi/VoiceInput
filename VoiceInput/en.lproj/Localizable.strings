@@ -14,7 +14,7 @@
 
 "settings.pane.general.subtitle" = "Manage system permissions, audio devices, and shortcuts";
 "settings.pane.transcription.subtitle" = "Choose recognition languages";
-"settings.pane.model.subtitle" = "Select engines and manage local Whisper models";
+"settings.pane.model.subtitle" = "Select engines and manage local models";
 "settings.pane.llm.subtitle" = "Refine transcriptions with large language models";
 "settings.pane.dictionary.subtitle" = "Custom text replacement rules";
 "settings.pane.history.subtitle" = "Review and copy recent transcriptions";
@@ -44,12 +44,19 @@
 // MARK: - TranscriptionSettingsView
 "transcription.section.language" = "Language Settings";
 "transcription.language.picker" = "Recognition Language";
+"transcription.section.output" = "Output Format";
+"transcription.fullwidth.toggle" = "Use Full-width Punctuation";
+"transcription.fullwidth.footer" = "Applies to Chinese only. Converts , . ? ! : ; next to Chinese text to full-width. Numbers, times and English sentences are unchanged.";
 
 // MARK: - ModelSettingsView
 "model.section.engine" = "Speech Recognition Engine";
 "model.engine.picker" = "Engine";
 "model.engine.apple.footer" = "Uses macOS built-in SFSpeechRecognizer. No model download required, but needs internet.";
-"model.engine.whisper.footer" = "Uses local Whisper model. Requires downloading a .bin model file.";
+"model.engine.whisper.footer" = "Runs offline on this Mac. Download Cohere Transcribe below, or import a Whisper (.bin) or Cohere (.gguf) model file.";
+"model.engine.local" = "Local Model (Whisper / Cohere)";
+"model.download.cohere" = "Download Cohere (1.4 GB)";
+"model.download.downloading" = "Downloading model...";
+"model.download.cancel" = "Cancel Download";
 
 "model.section.importProgress" = "Import Progress";
 "model.import.importing" = "Importing model...";
@@ -58,7 +65,7 @@
 
 "model.section.importedModels" = "Imported Models";
 "model.import.empty" = "No models imported";
-"model.import.hint" = "Click the button below to import a Whisper model";
+"model.import.hint" = "Download Cohere Transcribe or import a model file below";
 "model.import.button" = "Import Model...";
 "model.import.footer" = "Click model name to select, click delete icon to remove";
 "model.import.count" = "%d models";
@@ -192,7 +199,7 @@
 "status.transcribing" = "Transcribing...";
 "status.enhancing" = "Enhancing...";
 "status.recognitionErrorPrefix" = "Recognition Error: ";
-"status.missingWhisperModel" = "Please select a valid Whisper model file (.bin) in Settings first";
+"status.missingWhisperModel" = "Please select a valid local model file in Settings first";
 "status.recordingFailedPrefix" = "Recording failed: ";
 "status.llmCorrectionFailed" = "LLM Correction Failed";
 

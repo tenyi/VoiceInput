@@ -1,6 +1,6 @@
 import Foundation
 
-/// 已導入的 Whisper 模型結構
+/// 已導入的本機模型結構
 struct ImportedModel: Identifiable, Codable {
     let id: UUID
     var name: String
@@ -29,6 +29,7 @@ struct ImportedModel: Identifiable, Codable {
 
     /// 推斷的模型類型（根據檔案大小）
     var inferredModelType: String {
+        if fileName.lowercased().hasSuffix(".gguf") { return "Cohere" }
         guard let size = fileSize else { return "未知" }
         // 根據檔案大小推斷模型類型（近似值）
         if size < 75_000_000 {

@@ -2,10 +2,27 @@ import Foundation
 import Combine
 import SwiftUI
 import AppKit
+import CryptoKit
 import UniformTypeIdentifiers
 import os
 
-/// 負責管理 Whisper 模型導入、刪除、選擇的管理器
+/// 可在 App 內下載的模型
+struct DownloadableModel: Sendable {
+    let name: String
+    let fileName: String
+    let url: URL
+    let sha256: String
+
+    /// 網址固定在特定版本，確保檔案內容與 sha256 相符
+    static let cohereTranscribe2 = DownloadableModel(
+        name: "Cohere Transcribe 2.0",
+        fileName: "cohere-transcribe-2.0-Q4_K_M.gguf",
+        url: URL(string: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/cohere-transcribe-2.0-Q4_K_M.gguf")!,
+        sha256: "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890"
+    )
+}
+
+/// 負責管理本機模型下載、導入、刪除、選擇的管理器
 @MainActor
 class ModelManager: ObservableObject {
     /// 日誌記錄器
@@ -38,6 +55,11 @@ class ModelManager: ObservableObject {
     @Published var modelImportRemainingTime: String = ""
     /// H-2 修復:保存失敗時通知 UI 層
     @Published var lastSaveError: String?
+
+    /// 是否正在下載模型（下載期間 isImportingModel 也為 true）
+    @Published private(set) var isDownloadingModel = false
+    private var downloadTask: URLSessionDownloadTask?
+    private var downloadProgressObservation: NSKeyValueObservation?
 
     /// 模型儲存目錄
     let modelsDirectory: URL
@@ -104,13 +126,14 @@ class ModelManager: ObservableObject {
         // H-7 修復:顯式檢查 UTType,失敗時 logger.error 並 fallback 到 UTType.data。
         // 原本 compactMap { $0 } 會在 UTType 為 nil 時靜默把 allowedContentTypes 設為空陣列,
         // 導致 NSOpenPanel 拒絕所有檔案而使用者毫無頭緒。
-        if let binType = UTType(filenameExtension: "bin") {
-            panel.allowedContentTypes = [binType]
+        let modelTypes = ["bin", "gguf"].compactMap { UTType(filenameExtension: $0) }
+        if modelTypes.count == 2 {
+            panel.allowedContentTypes = modelTypes
         } else {
-            logger.error("UTType 解析 'bin' 失敗,fallback 到 UTType.data")
+            logger.error("UTType 解析 'bin' 或 'gguf' 失敗,fallback 到 UTType.data")
             panel.allowedContentTypes = [.data]
         }
-        panel.message = "選擇 Whisper 模型檔案 (.bin)"
+        panel.message = "選擇 Whisper (.bin) 或 Cohere (.gguf) 模型檔案"
 
         panel.begin { [weak self] result in
             guard let self = self, result == .OK, let sourceURL = panel.url else { return }
@@ -132,7 +155,8 @@ class ModelManager: ObservableObject {
 
         // 取得模型名稱（不含副檔名）
         let modelName = sourceURL.deletingPathExtension().lastPathComponent
-        let destinationFileName = "\(modelName).bin"
+        let fileExtension = sourceURL.pathExtension.lowercased() == "gguf" ? "gguf" : "bin"
+        let destinationFileName = "\(modelName).\(fileExtension)"
         let destinationURL = modelsDirectory.appendingPathComponent(destinationFileName)
 
         // 檢查是否已存在
@@ -169,13 +193,7 @@ class ModelManager: ObservableObject {
                 let newModel = ImportedModel(name: modelName, fileName: destinationFileName, fileSize: Int64(fileSize))
 
                 DispatchQueue.main.async {
-                    // 新增到列表
-                    self.importedModels.append(newModel)
-                    self.saveModels()
-
-                    // 自動選擇新導入的模型
-                    self.selectModel(newModel)
-
+                    self.addAndSelect(newModel)
                     self.logger.info("模型導入成功: \(destinationFileName)，儲存於: \(destinationURL.path)")
                     self.isImportingModel = false
                 }
@@ -187,6 +205,100 @@ class ModelManager: ObservableObject {
                 }
             }
         }
+    }
+
+    /// 將模型加入列表並自動選擇
+    private func addAndSelect(_ model: ImportedModel) {
+        importedModels.append(model)
+        saveModels()
+        selectModel(model)
+    }
+
+    // MARK: - 模型下載
+
+    /// 下載模型，驗證雜湊後加入列表
+    func downloadModel(_ model: DownloadableModel) {
+        guard !isImportingModel, !importedModels.contains(where: { $0.fileName == model.fileName }) else { return }
+        isImportingModel = true
+        isDownloadingModel = true
+        modelImportError = nil
+        modelImportProgress = 0
+        modelImportSpeed = ""
+        modelImportRemainingTime = ""
+
+        let destinationURL = modelsDirectory.appendingPathComponent(model.fileName)
+        let task = URLSession.shared.downloadTask(with: model.url) { [weak self] temporaryURL, response, error in
+            // 暫存檔在此 closure 結束後即被系統刪除，必須在這裡同步搬移
+            let result = Result {
+                if let error { throw error }
+                guard let temporaryURL, (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    throw URLError(.badServerResponse)
+                }
+                return try Self.installDownloadedModel(from: temporaryURL, to: destinationURL, sha256: model.sha256)
+            }
+            Task { @MainActor [weak self] in
+                self?.finishDownload(model, result: result)
+            }
+        }
+        downloadProgressObservation = task.progress.observe(\.fractionCompleted) { [weak self] progress, _ in
+            let fraction = progress.fractionCompleted
+            Task { @MainActor [weak self] in
+                // 進度回報非常頻繁，變化達 0.5% 才更新介面
+                guard let self, self.isDownloadingModel, fraction - self.modelImportProgress >= 0.005 else { return }
+                self.modelImportProgress = fraction
+            }
+        }
+        downloadTask = task
+        task.resume()
+    }
+
+    /// 取消進行中的下載
+    func cancelDownload() {
+        downloadTask?.cancel()
+    }
+
+    private func finishDownload(_ model: DownloadableModel, result: Result<Int64, Error>) {
+        downloadTask = nil
+        downloadProgressObservation = nil
+        isDownloadingModel = false
+        isImportingModel = false
+        switch result {
+        case .success(let fileSize):
+            addAndSelect(ImportedModel(name: model.name, fileName: model.fileName, fileSize: fileSize))
+            logger.info("模型下載成功: \(model.fileName)")
+        case .failure(let error):
+            // 使用者主動取消，不顯示錯誤
+            if (error as? URLError)?.code == .cancelled { return }
+            modelImportError = "下載失敗: \(error.localizedDescription)"
+            logger.error("模型下載失敗: \(error.localizedDescription)")
+        }
+    }
+
+    /// 驗證雜湊後搬移到模型目錄
+    /// - Returns: 檔案大小（bytes）
+    nonisolated static func installDownloadedModel(from source: URL, to destination: URL, sha256: String) throws -> Int64 {
+        let file = try FileHandle(forReadingFrom: source)
+        defer { try? file.close() }
+        var hasher = SHA256()
+        var size: Int64 = 0
+        // 分段讀取，避免把整個模型載入記憶體
+        while try autoreleasepool(invoking: {
+            guard let chunk = try file.read(upToCount: 8 << 20), !chunk.isEmpty else { return false }
+            hasher.update(data: chunk)
+            size += Int64(chunk.count)
+            return true
+        }) {}
+        guard hasher.finalize().map({ String(format: "%02x", $0) }).joined() == sha256 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
+        let manager = FileManager.default
+        try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if manager.fileExists(atPath: destination.path) {
+            try manager.removeItem(at: destination)
+        }
+        try manager.moveItem(at: source, to: destination)
+        return size
     }
 
     // MARK: - 模型刪除

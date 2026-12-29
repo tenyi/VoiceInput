@@ -21,7 +21,7 @@ enum AppStatusMessage {
     static var transcribing: String { NSLocalizedString("status.transcribing", value: "轉寫中...", comment: "") }
     static var enhancing: String { NSLocalizedString("status.enhancing", value: "增強中...", comment: "") }
     static var recognitionErrorPrefix: String { NSLocalizedString("status.recognitionErrorPrefix", value: "識別錯誤：", comment: "") }
-    static var missingWhisperModel: String { NSLocalizedString("status.missingWhisperModel", value: "請先在設定中選擇有效的 Whisper 模型檔案 (.bin)", comment: "") }
+    static var missingWhisperModel: String { NSLocalizedString("status.missingWhisperModel", value: "請先在設定中選擇有效的 本機模型檔案", comment: "") }
     static var recordingFailedPrefix: String { NSLocalizedString("status.recordingFailedPrefix", value: "錄音啟動失敗：", comment: "") }
     static var llmCorrectionFailed: String { NSLocalizedString("status.llmCorrectionFailed", value: "LLM 修正失敗", comment: "") }
 }
@@ -56,6 +56,11 @@ class VoiceInputViewModel: ObservableObject {
     }
     @Published var autoInsertText: Bool {
         didSet { userDefaults.set(autoInsertText, forKey: "autoInsertText") }
+    }
+
+    /// 是否將中文結果的半形標點轉為全形
+    @Published var useFullwidthPunctuation: Bool {
+        didSet { userDefaults.set(useFullwidthPunctuation, forKey: "useFullwidthPunctuation") }
     }
     @Published var selectedHotkey: String {
         didSet { userDefaults.set(selectedHotkey, forKey: "selectedHotkey") }
@@ -210,6 +215,7 @@ class VoiceInputViewModel: ObservableObject {
         // Initialize properties from UserDefaults
         self.selectedLanguage = userDefaults.string(forKey: "selectedLanguage") ?? "zh-TW"
         self.autoInsertText = userDefaults.object(forKey: "autoInsertText") != nil ? userDefaults.bool(forKey: "autoInsertText") : true
+        self.useFullwidthPunctuation = userDefaults.object(forKey: "useFullwidthPunctuation") as? Bool ?? true
         self.selectedHotkey = userDefaults.string(forKey: "selectedHotkey") ?? HotkeyOption.rightCommand.rawValue
         self.recordingTriggerMode = userDefaults.string(forKey: "recordingTriggerMode") ?? RecordingTriggerMode.pressAndHold.rawValue
         self.selectedSpeechEngine = userDefaults.string(forKey: "selectedSpeechEngine") ?? SpeechRecognitionEngine.apple.rawValue
@@ -249,14 +255,22 @@ class VoiceInputViewModel: ObservableObject {
         )
     }
     
+    /// 辨識與 LLM 修正結果共用的後處理：簡轉繁、全形標點、字典替換
+    private func postProcess(_ text: String) -> String {
+        var processedText = text
+        if selectedLanguage == "zh-TW" {
+            processedText = processedText.toTraditionalChinese()
+        }
+        if useFullwidthPunctuation && selectedLanguage.hasPrefix("zh") {
+            processedText = processedText.convertingToFullwidthPunctuation()
+        }
+        // 字典最後執行，使用者的替換規則優先
+        return DictionaryManager.shared.replaceText(processedText)
+    }
+
     private func setupTranscriptionManager() {
-        // 設定文字處理器：簡轉繁與字典替換
         transcriptionManager.textProcessor = { [weak self] text in
-            var processedText = text
-            if self?.selectedLanguage == "zh-TW" {
-                processedText = text.toTraditionalChinese()
-            }
-            return DictionaryManager.shared.replaceText(processedText)
+            self?.postProcess(text) ?? text
         }
         
         // 將 transcriptionManager 的 text 同步到 ViewModel 供 UI 綁定
@@ -595,15 +609,9 @@ class VoiceInputViewModel: ObservableObject {
                         return
                     }
 
-                    // 若選擇繁體中文，將簡體中文轉換為繁體中文
-                    var processedText = correctedText
-                    if self?.selectedLanguage == "zh-TW" {
-                        processedText = correctedText.toTraditionalChinese()
+                    if let self {
+                        self.transcribedText = self.postProcess(correctedText)
                     }
-                    
-                    // 應用字典置換
-                    processedText = DictionaryManager.shared.replaceText(processedText)
-                    self?.transcribedText = processedText
                     
                     completion()
                 }
@@ -693,12 +701,55 @@ extension String {
     /// 將簡體中文轉換為繁體中文
     /// 使用 Core Foundation 的 CFStringTransform 實現
     func toTraditionalChinese() -> String {
+        // 已是繁體的文字不轉換，避免誤改繁體也使用的字（如「干擾」變「乾擾」、「姓范」變「姓範」）
+        // 以是否含有 CP950（Big5）以外的漢字判斷是否有簡體字
+        let cp950 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+            CFStringEncoding(CFStringEncodings.dosChineseTrad.rawValue)
+        ))
+        guard unicodeScalars.contains(where: {
+            $0.properties.isIdeographic && !String($0).canBeConverted(to: cp950)
+        }) else { return self }
+        return convertingSimplifiedToTraditional()
+    }
+
+    /// 不檢查內容，直接將文字視為簡體並轉換為繁體
+    nonisolated func convertingSimplifiedToTraditional() -> String {
         let input = NSMutableString(string: self)
         var range = CFRangeMake(0, input.length)
         // 使用 ICU Transform: Simplified Chinese to Traditional Chinese
-        // "Hant" 是將簡體中文轉換為繁體中文的轉換名稱
-        let transformName = "Hant" as CFString
+        // 必須使用 "Hans-Hant"；只寫 "Hant" 會回傳成功但不轉換任何文字
+        let transformName = "Hans-Hant" as CFString
         CFStringTransform(input, &range, transformName, false)
-        return input as String
+        // ICU 將「启」轉為異體字「啓」，改用台灣慣用的「啟」
+        return (input as String).replacingOccurrences(of: "啓", with: "啟")
+    }
+}
+
+// MARK: - 全形標點擴展
+extension String {
+    /// 將中文語句中的半形標點轉為全形，並移除標點旁多餘的空格
+    ///
+    /// 只轉換緊鄰中文或位於中文行尾的標點，保留 `3,000`、`10:30`、`file.txt` 與英文句子。
+    nonisolated func convertingToFullwidthPunctuation() -> String {
+        components(separatedBy: "\n").map { line in
+            guard line.range(of: #"\p{Han}"#, options: .regularExpression) != nil else { return line }
+            // 中文字、中文標點與全形字元
+            let cjk = #"[\p{Han}\u3000-\u303F\uFF00-\uFFEF]"#
+            var result = line
+            for (half, full) in [(",", "，"), ("?", "？"), ("!", "！"), (":", "："), (";", "；")] {
+                let mark = "\\" + half
+                result = result.replacingOccurrences(
+                    of: "(?<=\(cjk)) *\(mark) *|\(mark) *(?=\(cjk))|\(mark) *$",
+                    with: full,
+                    options: .regularExpression
+                )
+            }
+            // 句點另外處理：避開副檔名、刪節號與「1.」這類編號
+            return result.replacingOccurrences(
+                of: "(?<=\(cjk))\\. *(?![A-Za-z0-9.])|(?<=[A-Za-z])\\. *(?=\(cjk))|(?<!\\.)\\. *$",
+                with: "。",
+                options: .regularExpression
+            )
+        }.joined(separator: "\n")
     }
 }

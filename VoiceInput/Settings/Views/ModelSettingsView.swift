@@ -15,7 +15,7 @@ struct ModelSettingsView: View {
                     set: { viewModel.selectedSpeechEngine = $0.rawValue }
                 )) {
                     ForEach(SpeechRecognitionEngine.allCases) { engine in
-                        Text(engine.rawValue).tag(engine)
+                        Text(engine.displayName).tag(engine)
                     }
                 } label: {
                     SettingsRowLabel(
@@ -45,7 +45,9 @@ struct ModelSettingsView: View {
                     Section {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text(String(localized: "model.import.importing"))
+                                Text(modelManager.isDownloadingModel
+                                     ? String(localized: "model.download.downloading")
+                                     : String(localized: "model.import.importing"))
                                     .font(.headline)
                                 Spacer()
                                 // 進度百分比（等寬數字避免跳動）
@@ -70,6 +72,12 @@ struct ModelSettingsView: View {
                             }
                             .font(.caption)
                             .foregroundColor(.secondary)
+
+                            if modelManager.isDownloadingModel {
+                                Button(String(localized: "model.download.cancel")) {
+                                    modelManager.cancelDownload()
+                                }
+                            }
                         }
                         .padding(.vertical, 4)
                     } header: {
@@ -120,6 +128,15 @@ struct ModelSettingsView: View {
                     // 導入按鈕（靠右對齊，與 macOS 表單慣例一致）
                     HStack {
                         Spacer()
+                        if !modelManager.importedModels.contains(where: { $0.fileName == DownloadableModel.cohereTranscribe2.fileName }) {
+                            Button(action: {
+                                modelManager.downloadModel(.cohereTranscribe2)
+                            }) {
+                                Label(String(localized: "model.download.cohere"), systemImage: "arrow.down.circle")
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(modelManager.isImportingModel)
+                        }
                         Button(action: {
                             modelManager.importModel()
                         }) {

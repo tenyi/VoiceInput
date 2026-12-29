@@ -12,6 +12,70 @@ import CoreGraphics
 
 @Suite(.serialized)
 struct VoiceInputTests {
+    @Test(arguments: [
+        // 中文語句：轉換並移除多餘空格
+        ("到時候可能要討論,比如說還沒做,對不對?", "到時候可能要討論，比如說還沒做，對不對？"),
+        ("你好, 世界!好.", "你好，世界！好。"),
+        ("寄 email, 然後看一下log.", "寄 email，然後看一下log。"),
+        ("說明:先看 log.再重啟;完成", "說明：先看 log。再重啟；完成"),
+        // 數字、時間、檔名、編號、刪節號與英文：維持原樣
+        ("共 3,000 元,10:30 開會", "共 3,000 元，10:30 開會"),
+        ("打開檔案.txt 和 a.txt", "打開檔案.txt 和 a.txt"),
+        ("版本 2.5 在 https://a.com/b?c=1 下載", "版本 2.5 在 https://a.com/b?c=1 下載"),
+        ("1.蘋果", "1.蘋果"),
+        ("等等...", "等等..."),
+        ("好的,謝謝\nHello, world.", "好的，謝謝\nHello, world."),
+        ("Hello, world!", "Hello, world!")
+    ])
+    @MainActor
+    func convertingToFullwidthPunctuation(input: String, expected: String) {
+        #expect(input.convertingToFullwidthPunctuation() == expected)
+    }
+
+    /// 預設開啟，關閉後保留半形；非中文不轉換
+    @Test
+    @MainActor
+    func viewModel_fullwidthPunctuation_followsSettingAndLanguage() throws {
+        let suiteName = "TestDefaults-\(UUID().uuidString)"
+        let mockDefaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { mockDefaults.removePersistentDomain(forName: suiteName) }
+        let viewModel = VoiceInputViewModel(
+            hotkeyManager: MockHotkeyManager(),
+            audioEngine: MockAudioEngine(),
+            inputSimulator: MockInputSimulator(),
+            historyManager: HistoryManager(fileSystem: MockFileSystem()),
+            llmSettingsViewModel: LLMSettingsViewModel(keychain: MockKeychain(), userDefaults: mockDefaults),
+            modelManager: ModelManager(userDefaults: mockDefaults, fileSystem: MockFileSystem()),
+            userDefaults: mockDefaults,
+            clock: TestClock()
+        )
+        let process = try #require(viewModel.transcriptionManager.textProcessor)
+        #expect(process("測試,完成") == "測試，完成")
+
+        viewModel.selectedLanguage = "ja-JP"
+        #expect(process("測試,完成") == "測試,完成")
+
+        viewModel.selectedLanguage = "zh-TW"
+        viewModel.useFullwidthPunctuation = false
+        #expect(process("測試,完成") == "測試,完成")
+        #expect(mockDefaults.object(forKey: "useFullwidthPunctuation") as? Bool == false)
+    }
+
+    @Test(arguments: [
+        // 簡體：轉換
+        ("语音输入,头发发展,干净", "語音輸入,頭髮發展,乾淨"),
+        ("打开 API 后来", "打開 API 後來"),
+        // 已是繁體：維持原樣
+        ("三公里外的台灣", "三公里外的台灣"),
+        ("干擾", "干擾"),
+        ("姓范的同事 😀 café", "姓范的同事 😀 café"),
+        ("", "")
+    ])
+    @MainActor
+    func toTraditionalChinese_convertsOnlySimplifiedText(input: String, expected: String) {
+        #expect(input.toTraditionalChinese() == expected)
+    }
+
     @Test
     @MainActor
     func effectiveLLMConfig_usesBuiltInValuesWhenNoCustomProvider() async throws {
