@@ -325,6 +325,17 @@ struct LLMSettingsView: View {
                             .foregroundColor(.secondary)
                     }
                 }
+
+                Stepper(value: $llmSettings.llmMinimumLength, in: 0...100, step: 5) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(llmSettings.llmMinimumLength == 0
+                            ? String(localized: "llm.minimumLength.off")
+                            : String(format: String(localized: "llm.minimumLength"), llmSettings.llmMinimumLength))
+                        Text(String(localized: "llm.minimumLength.help"))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
             } header: {
                 Text(String(localized: "llm.section.prompt"))
             } footer: {

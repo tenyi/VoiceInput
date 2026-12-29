@@ -146,6 +146,9 @@ final class LLMSettingsViewModel: ObservableObject {
     /// 依錄音時的前景 App 附加風格補充
     @AppStorage("llmContextAwareEnabled") var llmContextAwareEnabled: Bool = true
 
+    /// 少於此字數的短句直接插入，不送 LLM；0 表示一律修正
+    @AppStorage("llmMinimumLength") var llmMinimumLength: Int = 10
+
     @AppStorage("selectedCustomProviderId") var selectedCustomProviderId: String? {
         didSet {
             let provider = currentLLMProvider
@@ -191,6 +194,7 @@ final class LLMSettingsViewModel: ObservableObject {
         self._llmModel = AppStorage(wrappedValue: "", "llmModel", store: userDefaults)
         self._llmPrompt = AppStorage(wrappedValue: "", "llmPrompt", store: userDefaults)
         self._llmContextAwareEnabled = AppStorage(wrappedValue: true, "llmContextAwareEnabled", store: userDefaults)
+        self._llmMinimumLength = AppStorage(wrappedValue: 10, "llmMinimumLength", store: userDefaults)
         self._selectedCustomProviderId = AppStorage("selectedCustomProviderId", store: userDefaults)
         self._customProvidersData = AppStorage(wrappedValue: Data(), "customProvidersData", store: userDefaults)
         self._builtInProviderSettingsData = AppStorage(wrappedValue: Data(), "builtInProviderSettingsData", store: userDefaults)

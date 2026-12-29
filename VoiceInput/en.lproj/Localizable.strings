@@ -103,6 +103,9 @@
 "llm.prompt.footer" = "Edit the prompt to change how LLM corrects text";
 "llm.prompt.contextAware" = "Adjust tone by app";
 "llm.prompt.contextAware.help" = "Adds a chat, email, or coding style to the prompt based on the app in use when recording starts";
+"llm.minimumLength" = "Skip LLM for text under %d characters";
+"llm.minimumLength.off" = "Skip LLM for short text: off";
+"llm.minimumLength.help" = "Short text is inserted right away. Set to 0 to always use the LLM";
 
 "llm.section.test" = "Test LLM";
 "llm.test.button" = "Test LLM Settings";

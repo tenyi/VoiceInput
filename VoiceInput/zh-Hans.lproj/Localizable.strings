@@ -100,6 +100,9 @@
 "llm.prompt.footer" = "编辑提示词来改变 LLM 修正文字的方式";
 "llm.prompt.contextAware" = "按应用程序调整语气";
 "llm.prompt.contextAware.help" = "根据开始录音时使用的 App，自动附加聊天、邮件或代码风格";
+"llm.minimumLength" = "少于 %d 字时跳过 LLM";
+"llm.minimumLength.off" = "短句跳过 LLM：关闭";
+"llm.minimumLength.help" = "短句直接插入，不等待修正；设为 0 则一律修正";
 
 "llm.section.test" = "测试 LLM";
 "llm.test.button" = "测试 LLM 设置";

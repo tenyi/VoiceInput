@@ -563,7 +563,8 @@ class VoiceInputViewModel: ObservableObject {
 
         // 有有效文字的情況
         if hasValidText {
-            if self.llmSettingsViewModel.llmEnabled {
+            if self.llmSettingsViewModel.llmEnabled,
+               transcribedText.count >= self.llmSettingsViewModel.llmMinimumLength {
                 // 啟用 LLM 修正：設置為增強中狀態
                 appState = .enhancing
                 let rawText = transcribedText
@@ -573,7 +574,7 @@ class VoiceInputViewModel: ObservableObject {
                     self?.proceedToInsertAndHide(rawText: rawText)
                 }
             } else {
-                // 未啟用 LLM：直接插入文字並隱藏
+                // 未啟用 LLM 或屬於短句：直接插入文字並隱藏
                 proceedToInsertAndHide()
             }
         } else {

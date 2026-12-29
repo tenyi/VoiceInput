@@ -457,7 +457,8 @@ struct VoiceInputTests {
         inputSimulator: MockInputSimulator? = nil,
         hotkey: MockHotkeyManager? = nil,
         llmNetwork: NetworkProviderProtocol? = nil,
-        historyManager: HistoryManager? = nil
+        historyManager: HistoryManager? = nil,
+        llmMinimumLength: Int = 0
     ) async throws -> VoiceInputViewModel {
         let suiteName = "TestDefaults-\(UUID().uuidString)"
         guard let mockDefaults = UserDefaults(suiteName: suiteName) else {
@@ -469,6 +470,7 @@ struct VoiceInputTests {
         if llmNetwork != nil {
             llmSettings.llmProvider = LLMProvider.ollama.rawValue
             llmSettings.llmEnabled = true
+            llmSettings.llmMinimumLength = llmMinimumLength
         }
 
         let viewModel = VoiceInputViewModel(
@@ -609,6 +611,29 @@ struct VoiceInputTests {
         #expect(viewModel.lastLLMError == nil)
         #expect(history.transcriptionHistory.first?.text == "修正後")
         #expect(history.transcriptionHistory.first?.rawText == "修正前")
+    }
+
+    /// 少於門檻的短句不送 LLM,達到門檻才送
+    @Test(arguments: [("一二三四", 0), ("一二三四五", 1)])
+    @MainActor
+    func viewModel_shortText_skipsLLM(text: String, expectedRequests: Int) async throws {
+        let service = MockTranscriptionService()
+        service.completesStopImmediately = false
+        let network = MockNetworkProvider()
+        network.mockData = Data(#"{"message":{"role":"assistant","content":"修正後"},"done":true}"#.utf8)
+        let history = HistoryManager(fileSystem: MockFileSystem())
+        let viewModel = try await makeViewModelAndStopRecording(
+            service: service, clock: ManualClock(), llmNetwork: network,
+            historyManager: history, llmMinimumLength: 5
+        )
+
+        service.simulateResult(.success(text))
+        service.completeStop()
+        await waitUntil { !history.transcriptionHistory.isEmpty }
+
+        #expect(viewModel.lastLLMError == nil)
+        #expect(network.requestsReceived.count == expectedRequests)
+        #expect(history.transcriptionHistory.first?.text == (expectedRequests == 0 ? text : "修正後"))
     }
 
     /// 選擇模型後立即預載,但錄音中不可更換服務
