@@ -106,15 +106,39 @@ sh run-tests-10x.sh
 - **Speech recognition**:
   - **Apple Speech Framework**: Built-in macOS speech recognition, works out of the box
   - **Whisper**: Local Whisper model support for offline use with better accuracy
+  - **Cohere Transcribe 2.0**: Local Cohere model support (`.gguf`) for fast offline recognition
 - **Audio processing**: AVAudioEngine for recording
 - **Keyboard simulation**: CGEvent to simulate Cmd+V paste
 - **Hotkey monitoring**: CGEventTap to listen for keyboard events
 
-## Recommended Model
+## Recommended Models
 
-### MediaTek Breeze ASR (Highly recommended for Traditional Chinese)
+### Cohere Transcribe 2.0 (Recommended for fast recognition)
 
-For Traditional Chinese recognition, we recommend the Breeze ASR model by MediaTek:
+If you want text to appear as soon as possible after you release the hotkey, we recommend Cohere Transcribe 2.0. The model is licensed under Apache 2.0 and runs offline on your Mac through [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). It also handles mixed Chinese and English speech well.
+
+Measured on an M1 Pro with 101 sentences of Taiwanese Mandarin speech:
+
+| Model | Average time per sentence | Error rate |
+|-------|---------------------------|------------|
+| Cohere Transcribe 2.0 (Q4) | 0.17 s | 7.3% |
+| Breeze ASR 25 (q4) | 1.3 s | 9.5% |
+
+Actual speed and error rate vary with your hardware and recordings.
+
+**How to use**:
+
+1. Open VoiceInput settings and go to the "Model" tab
+2. Set "Engine" to "Local Model (Whisper / Cohere)"
+3. Click "Download Cohere (1.4 GB)"; the model is selected automatically once the download finishes
+
+Cohere outputs Chinese in Simplified characters. When the recognition language is Traditional Chinese, VoiceInput converts the text automatically.
+
+Before building from source, run `./scripts/download-transcribe.sh` to download the required framework.
+
+### MediaTek Breeze ASR (Recommended only for speakers with a strong Taiwanese accent)
+
+If you speak "Taiwan Guoyu" (臺灣國語), meaning Mandarin with a strong Taiwanese (Hokkien) accent, we recommend the Breeze ASR model by MediaTek, which has been trained for this accent. If you do not have this accent, we suggest Cohere Transcribe 2.0 above, which has a lower error rate and is faster.
 
 **Download**: <https://huggingface.co/alan314159/Breeze-ASR-25-whispercpp/tree/main>
 
@@ -133,7 +157,7 @@ For Traditional Chinese recognition, we recommend the Breeze ASR model by MediaT
 
 **Why Breeze ASR**:
 
-- Designed specifically for Chinese speech — excellent Traditional Chinese accuracy
+- Trained for Taiwan Guoyu, so it suits speakers with a strong Taiwanese (Hokkien) accent
 - Optimized for whisper.cpp, runs efficiently on Apple Silicon
 - 4-bit quantized version is compact (~900 MB) with low memory footprint
 

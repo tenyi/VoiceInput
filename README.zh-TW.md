@@ -61,7 +61,7 @@ VoiceInput 是一款 macOS 上的語音輸入工具，讓您可以透過語音�
 ### 設定權限
 
 1. 首次執行後，系統會彈出權限請求對話框，請點擊「允許」
-2. 若權限被拒絕，可前往 **系統偏好設定 > 隱私權與安全性** 手动开启
+2. 若權限被拒絕，可前往 **系統偏好設定 > 隱私權與安全性** 手動開啟
 3. 點擊選單列中的 VoiceInput 圖示，選擇「設定」來查看權限狀態
 
 ## 開發與測試
@@ -88,7 +88,7 @@ sh run-tests-10x.sh
 
 ### 基本操作
 
-1. **開始錄音**：按住設定的快捷鍵（例如右邊 Command 或 fn 鍵）
+1. **開始錄音**：按住設定的快捷鍵（例如右邊 Command 或 Fn 鍵）
 2. **說話**：對著麥克風說話
 3. **停止並輸入**：放開快捷鍵，語音會自動轉換為文字並插入到您正在使用的輸入框中
 
@@ -106,21 +106,39 @@ sh run-tests-10x.sh
 - **語音辨識**：
   - **Apple Speech Framework**：macOS 內建的語音辨識服務，無需額外設定即可使用
   - **Whisper**：支援本地端 Whisper 模型，可離線使用且辨識效果更佳
+  - **Cohere Transcribe 2.0**：支援本地端 Cohere 模型（`.gguf`），可離線使用且辨識速度快
 - **音訊處理**：使用 AVAudioEngine 進行錄音
 - **鍵盤模擬**：使用 CGEvent 模擬 Cmd+V 貼上文字
 - **快捷鍵監控**：使用 CGEventTap 監聽鍵盤事件
 
 ## 推薦模型
 
-### Cohere Transcribe 2.0（速度快，中英夾雜效果佳）
+### Cohere Transcribe 2.0（推薦給需要快速辨識的朋友）
 
-在「模型」頁面選擇本機模型，按「下載 Cohere (1.4 GB)」即可使用，不需另外安裝 Ollama。模型採 Apache 2.0 授權，由 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 在本機執行。
+如果您希望放開快捷鍵後盡快看到文字，推薦使用 Cohere Transcribe 2.0。模型採 Apache 2.0 授權，由 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 在本機離線執行，中英夾雜的語句也有不錯的效果。
+
+在 M1 Pro 上以 101 句台灣華語語音實測：
+
+| 模型 | 平均每句辨識時間 | 錯字率 |
+|------|------------------|--------|
+| Cohere Transcribe 2.0（Q4） | 0.17 秒 | 7.3% |
+| Breeze ASR 25（q4） | 1.3 秒 | 9.5% |
+
+實際速度與錯字率會因硬體及錄音內容而異。
+
+**使用方法**：
+
+1. 打開 VoiceInput 設定，前往「模型」頁面
+2. 將「辨識引擎」設為「本機模型 (Whisper / Cohere)」
+3. 按「下載 Cohere (1.4 GB)」，下載完成後會自動選用該模型
+
+Cohere 的中文輸出為簡體，辨識語言設為繁體中文時，VoiceInput 會自動轉換為繁體。
 
 從原始碼編譯前，請先執行 `./scripts/download-transcribe.sh` 下載所需框架。
 
-### 聯發科 Breeze ASR 模型（繁體中文極力推薦）
+### 聯發科 Breeze ASR 模型（僅推薦給說臺灣國語的朋友）
 
-對於繁體中文辨識，推薦使用聯發科（MediaTek）的 Breeze ASR 模型：
+如果您說的是「臺灣國語」，也就是臺語腔調很重的國語，推薦使用聯發科（MediaTek）的 Breeze ASR 模型，它針對臺灣國語訓練過。若您沒有這種腔調，建議使用上述錯字率較低、速度也較快的 Cohere Transcribe 2.0。
 
 **下載連結**：<https://huggingface.co/alan314159/Breeze-ASR-25-whispercpp/tree/main>
 
@@ -139,7 +157,7 @@ sh run-tests-10x.sh
 
 **為什麼選擇 Breeze ASR**：
 
-- 專為中文語音設計，繁體中文辨識效果優異
+- 針對臺灣國語訓練過，適合臺語腔調很重的使用者
 - 經過 whisper.cpp 優化，可在 Apple Silicon 上高效運行
 - 4 bit 量化版本體積小（約 900MB），記憶體佔用低
 

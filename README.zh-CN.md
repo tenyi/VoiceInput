@@ -106,15 +106,39 @@ sh run-tests-10x.sh
 - **语音识别**：
   - **Apple Speech Framework**：macOS 内置的语音识别服务，无需额外设置即可使用
   - **Whisper**：支持本地端 Whisper 模型，可离线使用且识别效果更佳
+  - **Cohere Transcribe 2.0**：支持本地端 Cohere 模型（`.gguf`），可离线使用且识别速度快
 - **音频处理**：使用 AVAudioEngine 进行录音
 - **键盘模拟**：使用 CGEvent 模拟 Cmd+V 粘贴文字
 - **快捷键监控**：使用 CGEventTap 监听键盘事件
 
 ## 推荐模型
 
-### 联发科 Breeze ASR 模型（繁体中文极力推荐）
+### Cohere Transcribe 2.0（推荐给需要快速识别的朋友）
 
-对于繁体中文识别，推荐使用联发科（MediaTek）的 Breeze ASR 模型：
+如果您希望放开快捷键后尽快看到文字，推荐使用 Cohere Transcribe 2.0。模型采用 Apache 2.0 授权，由 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 在本机离线运行，中英夹杂的语句也有不错的效果。
+
+在 M1 Pro 上以 101 句台湾华语语音实测：
+
+| 模型 | 平均每句识别时间 | 错字率 |
+|------|------------------|--------|
+| Cohere Transcribe 2.0（Q4） | 0.17 秒 | 7.3% |
+| Breeze ASR 25（q4） | 1.3 秒 | 9.5% |
+
+实际速度与错字率会因硬件及录音内容而异。
+
+**使用方法**：
+
+1. 打开 VoiceInput 设置，前往「模型」页面
+2. 将「识别引擎」设为「本地模型 (Whisper / Cohere)」
+3. 点击「下载 Cohere (1.4 GB)」，下载完成后会自动选用该模型
+
+Cohere 的中文输出为简体，识别语言设为繁体中文时，VoiceInput 会自动转换为繁体。
+
+从源码编译前，请先执行 `./scripts/download-transcribe.sh` 下载所需框架。
+
+### 联发科 Breeze ASR 模型（仅推荐给说台湾国语的朋友）
+
+如果您说的是「台湾国语」，也就是台语（闽南语）腔调很重的国语，推荐使用联发科（MediaTek）的 Breeze ASR 模型，它针对台湾国语训练过。若您没有这种腔调，建议使用上述错字率较低、速度也较快的 Cohere Transcribe 2.0。
 
 **下载链接**：<https://huggingface.co/alan314159/Breeze-ASR-25-whispercpp/tree/main>
 
@@ -133,7 +157,7 @@ sh run-tests-10x.sh
 
 **为什么选择 Breeze ASR**：
 
-- 专为中文语音设计，繁体中文识别效果优异
+- 针对台湾国语训练过，适合台语腔调很重的使用者
 - 经过 whisper.cpp 优化，可在 Apple Silicon 上高效运行
 - 4 bit 量化版本体积小（约 900MB），内存占用低
 
