@@ -28,7 +28,7 @@ VoiceInput is a macOS voice input tool that lets you dictate text into any appli
 
 ## System Requirements
 
-- macOS 12.0 or later
+- macOS 26.6 or later
 - Microphone permission
 - Speech recognition permission
 - Accessibility permission (for simulating keyboard input)
